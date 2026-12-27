@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#040806" />
+  <meta name="description" content="VOID://INDEX — a retro terminal archive of deployed apps." />
+  <title>VOID://INDEX — Deployment Archive</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23040806'/%3E%3Cpath d='M10 18 26 32 10 46M30 46h24' fill='none' stroke='%2333ff88' stroke-width='6' stroke-linecap='square'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body data-theme="green">
+  <canvas id="void-canvas" aria-hidden="true"></canvas>
+  <div class="crt-overlay" aria-hidden="true">
+    <div class="scanlines"></div>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+  </div>
+
+  <div class="boot" id="boot" role="status" aria-label="Booting VOID://INDEX">
+    <div class="boot-inner">
+      <pre class="boot-logo">  __     ___   ___  __  __  ___  ___     ___  ___
+  \ \   / / \ |_ _| \ \/ / |_ _|/ _ \   |_ _|/ _ \
+   \ \ / / _ \ | |   \  /   | | | | | |   | | | | | |
+    \ V / ___ \| |   /  \   | | | |_| |   | | | |_| |
+     \_/_/   \_\___/_/\_\ |___|\___/   |___|\___/
+</pre>
+      <div class="boot-lines" id="boot-lines"></div>
+    </div>
+  </div>
+
+  <div class="shell" id="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-glyph" aria-hidden="true">▚</span>
+        <span class="brand-title" id="brand-title">VOID://INDEX</span>
+        <span class="brand-sub">// DEPLOYMENT ARCHIVE</span>
+      </div>
+      <div class="status-line">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">CONNECTING...</span>
+        <span class="sep">│</span>
+        <span id="status-count">00 NODES</span>
+      </div>
+      <div class="top-actions">
+        <button class="hud-btn" id="btn-panels" type="button" title="Collapse / expand side panels (Ctrl+0)">[ PANELS ]</button>
+        <button class="hud-btn" id="btn-view" type="button" title="Toggle grid / list view">[ GRID ]</button>
+        <button class="hud-btn" id="btn-theme" type="button" title="Cycle phosphor theme">[ GREEN ]</button>
+        <button class="hud-btn" id="btn-admin" type="button" title="Owner authentication">[ AUTH ]</button>
+      </div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <aside class="panel terminal-panel" id="terminal-panel" aria-label="Terminal">
+        <div class="panel-head">
+          <span class="head-title">┌─ TERMINAL // INPUT</span>
+          <span class="rail-label">TERMINAL // INPUT</span>
+          <div class="head-actions">
+            <span class="badge" id="mode-badge">PUBLIC</span>
+            <button class="collapse-btn" id="collapse-left" type="button" title="Collapse terminal (Ctrl+1)" aria-label="Collapse terminal">[ ‹ ]</button>
+          </div>
+        </div>
+        <div class="log" id="log" role="log" aria-live="polite"></div>
+        <div class="suggestions" id="suggestions" aria-label="Command suggestions"></div>
+        <form class="prompt-line" id="prompt-form" autocomplete="off">
+          <span class="prompt-prefix" id="prompt-prefix">void:~$</span>
+          <input id="cmd" type="text" spellcheck="false" autocomplete="off" autocapitalize="off"
+                 placeholder="type help ↵" aria-label="Terminal command" />
+          <span class="prompt-caret" aria-hidden="true">█</span>
+        </form>
+      </aside>
+
+      <section class="panel readout-panel" id="readout-panel" aria-label="Node readout">
+        <div class="panel-head">
+          <span class="head-title" id="right-title">┌─ NODE READOUT</span>
+          <span class="rail-label" id="right-rail-label">NODE READOUT</span>
+          <div class="head-actions">
+            <span class="badge" id="right-meta">STANDBY</span>
+            <button class="collapse-btn" id="collapse-right" type="button" title="Collapse readout (Ctrl+2)" aria-label="Collapse readout">[ › ]</button>
+          </div>
+        </div>
+        <div class="readout-body" id="detail"></div>
+        <div class="admin-body hidden" id="admin-body"></div>
+      </section>
+    </div>
+
+    <section class="list-view hidden" id="list-view" aria-label="Application list">
+      <div class="list-toolbar">
+        <span>┌─ INDEX // <span id="list-count">00</span> ENTRIES</span>
+        <div class="list-filters" id="list-filters"></div>
+      </div>
+      <div class="list-body" id="list-body"></div>
+    </section>
+
+    <footer class="statusbar">
+      <span id="footer-left">SYS.OK // WEBGL ONLINE</span>
+      <span id="footer-right">DRAG: ORBIT · SCROLL: ZOOM · CLICK: FOCUS · ENTER: LAUNCH</span>
+    </footer>
+  </div>
+
+  <div class="reticle hidden" id="reticle" aria-hidden="true">
+    <span class="ret-corner tl"></span>
+    <span class="ret-corner tr"></span>
+    <span class="ret-corner bl"></span>
+    <span class="ret-corner br"></span>
+    <span class="ret-cross"></span>
+    <span class="ret-telemetry" id="reticle-telemetry"></span>
+  </div>
+  <div class="launch-flash" id="launch-flash" aria-hidden="true"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="hover-tip hidden" id="hover-tip" aria-hidden="true"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

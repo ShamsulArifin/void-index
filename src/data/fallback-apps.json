@@ -1,0 +1,120 @@
+[
+  {
+    "id": "ascii-engine",
+    "name": "ASCII Engine",
+    "description": "A game engine that renders everything as ASCII glyphs — playable isometric 3D dungeon crawler, character creator, and turn-based JRPG battles.",
+    "url": "https://ascii-engine.vercel.app",
+    "tags": ["game", "3d", "ascii", "typescript"],
+    "accent": "#5cff8d",
+    "category": "game",
+    "featured": true,
+    "order": 1,
+    "framework": "Vite"
+  },
+  {
+    "id": "mindmap-generator",
+    "name": "NodeMap",
+    "description": "Project-based mind map generator. Turn study documents into a draggable canvas and force-directed graph with source-linked cards and Obsidian exports.",
+    "url": "https://mindmap-generator.vercel.app",
+    "tags": ["productivity", "graph", "study", "obsidian"],
+    "accent": "#63e6ff",
+    "category": "tool",
+    "featured": true,
+    "order": 2,
+    "framework": "Vite"
+  },
+  {
+    "id": "pixelizer",
+    "name": "PSX Pixelizer",
+    "description": "Real-time texture pixelation and colour grading for 3D models, right in the browser. Nothing is uploaded.",
+    "url": "https://pixelizer.vercel.app",
+    "tags": ["3d", "graphics", "tool", "retro"],
+    "accent": "#ffb454",
+    "category": "tool",
+    "featured": true,
+    "order": 3,
+    "framework": "Vite"
+  },
+  {
+    "id": "folio-reader",
+    "name": "Leaf — E-Ink Reader",
+    "description": "A calm, paper-like reader for PDFs and text documents with highlights, bookmarks, margin notes, and five E-Ink themes.",
+    "url": "https://folio-reader.vercel.app",
+    "tags": ["reading", "pdf", "notes", "react"],
+    "accent": "#d8f5a2",
+    "category": "reading",
+    "featured": false,
+    "order": 4,
+    "framework": "Vite"
+  },
+  {
+    "id": "little-hearth",
+    "name": "Little Hearth",
+    "description": "A cozy, no-fail home-decorating crafting game. Gather materials, craft furniture, and decorate a tiny cottage through the seasons.",
+    "url": "https://little-hearth.vercel.app",
+    "tags": ["game", "cozy", "pixel-art"],
+    "accent": "#ff8fa3",
+    "category": "game",
+    "featured": false,
+    "order": 5,
+    "framework": "Vite"
+  },
+  {
+    "id": "second-brain",
+    "name": "Second Brain",
+    "description": "Deterministic, offline-first capture app for notes, tasks, reminders, and journal entries. All parsing and tagging runs locally.",
+    "url": "https://second-brain.vercel.app",
+    "tags": ["productivity", "notes", "offline", "nextjs"],
+    "accent": "#a78bfa",
+    "category": "tool",
+    "featured": false,
+    "order": 6,
+    "framework": "Next.js"
+  },
+  {
+    "id": "daylog",
+    "name": "Daylog",
+    "description": "A lightweight daily log progressive web app with offline support and a clean, focused interface.",
+    "url": "https://daylog.vercel.app",
+    "tags": ["journal", "pwa", "offline"],
+    "accent": "#5ce6b8",
+    "category": "tool",
+    "featured": false,
+    "order": 7,
+    "framework": "Vanilla"
+  },
+  {
+    "id": "noor",
+    "name": "Noor — Quran & Nasheeds",
+    "description": "A curated audio player for Quran recitation and nasheeds with playlists, offline caching, and a whitelist-only content guard.",
+    "url": "https://noor.vercel.app",
+    "tags": ["audio", "player", "offline"],
+    "accent": "#4ade80",
+    "category": "media",
+    "featured": false,
+    "order": 8,
+    "framework": "Vanilla"
+  },
+  {
+    "id": "nodemap",
+    "name": "NodeMap",
+    "description": "Project-based mind map generator. Turn study documents into a draggable canvas and force-directed graph with source-linked cards and Obsidian exports.",
+    "tags": ["productivity", "graph", "study", "obsidian"],
+    "accent": "#63e6ff",
+    "category": "tool",
+    "featured": true,
+    "order": 2,
+    "framework": "Vite"
+  },
+  {
+    "id": "folio",
+    "name": "Leaf — E-Ink Reader",
+    "description": "A calm, paper-like reader for PDFs and text documents with highlights, bookmarks, margin notes, and five E-Ink themes.",
+    "tags": ["reading", "pdf", "notes", "react"],
+    "accent": "#d8f5a2",
+    "category": "reading",
+    "featured": false,
+    "order": 4,
+    "framework": "Vite"
+  }
+]

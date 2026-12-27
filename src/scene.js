@@ -1,0 +1,846 @@
+import * as THREE from 'three';
+
+const THEME_COLORS = {
+  green: 0x33ff88,
+  amber: 0xffb347,
+  cyan: 0x5ce8ff,
+};
+
+const NODE_PALETTE = [
+  '#33ff88', '#5ce8ff', '#ffb347', '#ff7ab6', '#a78bfa', '#ffe66d',
+  '#ff6b6b', '#4ade80', '#63e6ff', '#ff9f43', '#e879f9', '#7c9cff',
+  '#9ef01a', '#2dd4bf', '#fb7185', '#facc15', '#c084fc', '#38bdf8',
+  '#f472b6', '#a3e635', '#f97316', '#22d3ee', '#f43f5e', '#bef264',
+];
+
+function hashString(value) {
+  let h = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function circlePoints(radius, segments = 56) {
+  const pts = [];
+  for (let i = 0; i <= segments; i += 1) {
+    const a = (i / segments) * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0));
+  }
+  return pts;
+}
+
+function lineGeometryFromSolid(solid, rotX = 0, rotY = 0) {
+  const edges = new THREE.EdgesGeometry(solid);
+  const src = edges.attributes.position.array;
+  const out = new Float32Array(src.length);
+  const v = new THREE.Vector3();
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rotX, rotY, 0));
+  for (let i = 0; i < src.length; i += 3) {
+    v.set(src[i], src[i + 1], src[i + 2]).applyQuaternion(q);
+    out[i] = v.x;
+    out[i + 1] = v.y;
+    out[i + 2] = v.z;
+  }
+  edges.dispose();
+  solid.dispose();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  return geo;
+}
+
+function mergeLineGeometries(list) {
+  let total = 0;
+  for (const geo of list) total += geo.attributes.position.array.length;
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (const geo of list) {
+    merged.set(geo.attributes.position.array, offset);
+    offset += geo.attributes.position.array.length;
+    geo.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(merged, 3));
+  return out;
+}
+
+function buildNodeGeometry(variant, seed) {
+  const rand = mulberry32(seed);
+  const s = 0.86 + rand() * 0.28;
+  let parts;
+
+  switch (variant % 12) {
+    case 0: // Faceted icosahedron
+      parts = [lineGeometryFromSolid(new THREE.IcosahedronGeometry(0.95 * s, 0))];
+      break;
+    case 1: // Sharp octahedron + cross ring
+      parts = [
+        lineGeometryFromSolid(new THREE.OctahedronGeometry(1.1 * s, 0)),
+        lineGeometryFromSolid(new THREE.TorusGeometry(1.25 * s, 0.03, 3, 24), Math.PI / 2),
+      ];
+      break;
+    case 2: // Tetrahedron with inner inverted tetrahedron
+      parts = [
+        lineGeometryFromSolid(new THREE.TetrahedronGeometry(1.25 * s, 0)),
+        lineGeometryFromSolid(new THREE.TetrahedronGeometry(0.7 * s, 0), Math.PI, Math.PI / 4),
+      ];
+      break;
+    case 3: // Dodecahedron
+      parts = [lineGeometryFromSolid(new THREE.DodecahedronGeometry(0.9 * s, 0))];
+      break;
+    case 4: // Nested cubes
+      parts = [
+        lineGeometryFromSolid(new THREE.BoxGeometry(1.3 * s, 1.3 * s, 1.3 * s)),
+        lineGeometryFromSolid(new THREE.BoxGeometry(0.8 * s, 0.8 * s, 0.8 * s), 0, Math.PI / 4),
+      ];
+      break;
+    case 5: // Torus lattice
+      parts = [lineGeometryFromSolid(new THREE.TorusGeometry(0.92 * s, 0.3 * s, 6, 12))];
+      break;
+    case 6: // Torus knot
+      parts = [lineGeometryFromSolid(new THREE.TorusKnotGeometry(0.6 * s, 0.17 * s, 28, 4, 2, 3))];
+      break;
+    case 7: // Hexagonal prism
+      parts = [
+        lineGeometryFromSolid(new THREE.CylinderGeometry(0.78 * s, 0.78 * s, 1.6 * s, 6)),
+        lineGeometryFromSolid(new THREE.TorusGeometry(1.2 * s, 0.02, 3, 20), Math.PI / 2, 0),
+      ];
+      break;
+    case 8: // Pentagonal pyramid + base ring
+      parts = [
+        lineGeometryFromSolid(new THREE.ConeGeometry(1.0 * s, 1.8 * s, 5)),
+        lineGeometryFromSolid(new THREE.ConeGeometry(0.75 * s, 1.3 * s, 5), Math.PI),
+      ];
+      break;
+    case 9: // Geodesic sphere
+      parts = [lineGeometryFromSolid(new THREE.IcosahedronGeometry(0.95 * s, 1))];
+      break;
+    case 10: // Merkaba (interlocking tetrahedra)
+      parts = [
+        lineGeometryFromSolid(new THREE.TetrahedronGeometry(1.1 * s, 0)),
+        lineGeometryFromSolid(new THREE.TetrahedronGeometry(1.1 * s, 0), Math.PI, 0),
+      ];
+      break;
+    default: // Wireframe globe
+      parts = [lineGeometryFromSolid(new THREE.SphereGeometry(0.95 * s, 8, 6))];
+  }
+
+  return mergeLineGeometries(parts);
+}
+
+function assignNodeColors(apps) {
+  const shuffled = [...NODE_PALETTE];
+  const rand = mulberry32(0x56f7a11);
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const used = new Set(apps.map((a) => String(a.accent || '').toLowerCase()).filter(Boolean));
+  let cursor = 0;
+  return apps.map((app) => {
+    if (app.accent) return app.accent;
+    while (cursor < shuffled.length && used.has(shuffled[cursor].toLowerCase())) cursor += 1;
+    const color = shuffled[cursor % shuffled.length];
+    used.add(color.toLowerCase());
+    cursor += 1;
+    return color;
+  });
+}
+
+function makeLabel(text, subtitle, colorHex) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 112;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.font = '600 36px "IBM Plex Mono", monospace';
+  ctx.fillStyle = colorHex;
+  ctx.shadowColor = colorHex;
+  ctx.shadowBlur = 12;
+  const trimmed = text.length > 22 ? `${text.slice(0, 21)}…` : text;
+  ctx.fillText(`> ${trimmed.toUpperCase()}`, 16, 48);
+
+  ctx.shadowBlur = 0;
+  ctx.font = '400 22px "IBM Plex Mono", monospace';
+  ctx.fillStyle = 'rgba(215, 255, 235, 0.8)';
+  ctx.fillText(subtitle.slice(0, 44), 16, 86);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(5.0, 1.1, 1);
+  return sprite;
+}
+
+export function createVoidScene(canvas, callbacks = {}) {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  } catch {
+    callbacks.onUnavailable?.();
+    return null;
+  }
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.setClearColor(0x040806, 1);
+
+  // Phosphor persistence feedback pipeline (vector-CRT afterglow + subtle edge aberration)
+  const postEnabled = !reducedMotion;
+  const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const postScene = new THREE.Scene();
+  const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
+  postScene.add(postQuad);
+  const vertexShader = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+  const trailMaterial = new THREE.ShaderMaterial({
+    uniforms: { tCurrent: { value: null }, tPrev: { value: null }, decay: { value: 0.84 } },
+    vertexShader,
+    fragmentShader: `
+      uniform sampler2D tCurrent;
+      uniform sampler2D tPrev;
+      uniform float decay;
+      varying vec2 vUv;
+      void main() {
+        vec3 cur = texture2D(tCurrent, vUv).rgb;
+        vec3 prev = texture2D(tPrev, vUv).rgb * decay;
+        gl_FragColor = vec4(max(cur, prev), 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const displayMaterial = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      varying vec2 vUv;
+      void main() {
+        vec2 d = vUv - 0.5;
+        float r2 = dot(d, d);
+        vec2 off = d * r2 * 0.010;
+        float r = texture2D(tDiffuse, vUv + off).r;
+        float g = texture2D(tDiffuse, vUv).g;
+        float b = texture2D(tDiffuse, vUv - off).b;
+        gl_FragColor = vec4(r, g, b, 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+  let rtScene = null;
+  let rtFeedbackA = null;
+  let rtFeedbackB = null;
+
+  function makeTarget(w, h, depth = false) {
+    const target = new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: depth,
+    });
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    return target;
+  }
+
+  function sizePostTargets() {
+    if (!postEnabled) return;
+    const pr = renderer.getPixelRatio();
+    const w = Math.max(1, Math.floor(window.innerWidth * pr));
+    const h = Math.max(1, Math.floor(window.innerHeight * pr));
+    rtScene?.dispose();
+    rtFeedbackA?.dispose();
+    rtFeedbackB?.dispose();
+    rtScene = makeTarget(w, h, true);
+    rtFeedbackA = makeTarget(w, h);
+    rtFeedbackB = makeTarget(w, h);
+  }
+  sizePostTargets();
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x040806, 0.019);
+
+  const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 260);
+
+  const root = new THREE.Group();
+  scene.add(root);
+  const connectionGroup = new THREE.Group();
+  root.add(connectionGroup);
+  const tetherGroup = new THREE.Group();
+  root.add(tetherGroup);
+
+  // Wireframe floor grid
+  const gridMaterial = new THREE.LineBasicMaterial({
+    color: THEME_COLORS.green,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+  });
+  const grid = new THREE.GridHelper(200, 50, THEME_COLORS.green, THEME_COLORS.green);
+  grid.position.y = -7;
+  grid.material = gridMaterial;
+  scene.add(grid);
+
+  // Horizon rings for depth
+  const ringGroup = new THREE.Group();
+  ringGroup.position.y = -6.92;
+  for (const r of [8, 18, 30, 46]) {
+    const mat = new THREE.LineBasicMaterial({
+      color: THEME_COLORS.green,
+      transparent: true,
+      opacity: 0.13,
+      depthWrite: false,
+    });
+    const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(circlePoints(r, 80)), mat);
+    ringGroup.add(ring);
+  }
+  scene.add(ringGroup);
+
+  // Star / data dust field
+  const starCount = 1100;
+  const positions = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i += 1) {
+    positions[i * 3] = (Math.random() - 0.5) * 180;
+    positions[i * 3 + 1] = (Math.random() - 0.2) * 85;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 180;
+  }
+  const starGeometry = new THREE.BufferGeometry();
+  starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const starMaterial = new THREE.PointsMaterial({
+    color: THEME_COLORS.green,
+    size: 0.11,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const stars = new THREE.Points(starGeometry, starMaterial);
+  scene.add(stars);
+
+  const nodes = new Map();
+  const connections = [];
+  const pulses = [];
+  const hitMeshes = [];
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const sphereGeo = new THREE.SphereGeometry(1.4, 8, 8);
+  const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
+
+  let theme = 'green';
+  let hoveredId = null;
+  let selectedId = null;
+  let matchedIds = new Set();
+  let focusTarget = new THREE.Vector3(0, 0, 0);
+  const cameraTarget = new THREE.Vector3(0, 0, 0);
+  let baseRadius = 35;
+  let widthScale = 1;
+  let defaultRadius = 35;
+  const spherical = { theta: 0.35, phi: 1.0, radius: defaultRadius };
+  const desired = { theta: 0.35, phi: 1.0, radius: defaultRadius };
+  let dragging = false;
+  let pointerMoved = false;
+  let lastX = 0;
+  let lastY = 0;
+  let downX = 0;
+  let downY = 0;
+  let velocityTheta = 0;
+  let velocityPhi = 0;
+  const clock = new THREE.Clock();
+
+  function updateDefaultRadius(snap = false) {
+    defaultRadius = baseRadius * widthScale;
+    if (!selectedId) {
+      desired.radius = defaultRadius;
+      if (snap) spherical.radius = defaultRadius;
+    }
+  }
+
+  function disposeNode(node) {
+    root.remove(node.group);
+    node.group.traverse((obj) => {
+      if (obj.geometry && obj.geometry !== sphereGeo) obj.geometry.dispose();
+      if (obj.material) {
+        if (obj.material.map) obj.material.map.dispose();
+        obj.material.dispose();
+      }
+    });
+  }
+
+  function clearConnections() {
+    for (const conn of connections) {
+      connectionGroup.remove(conn.line);
+      conn.line.geometry.dispose();
+      conn.line.material.dispose();
+    }
+    connections.length = 0;
+    for (const pulse of pulses) {
+      connectionGroup.remove(pulse.mesh);
+      pulse.mesh.geometry.dispose();
+      pulse.mesh.material.dispose();
+    }
+    pulses.length = 0;
+  }
+
+  function buildConnections(apps) {
+    clearConnections();
+    if (apps.length < 2) return;
+    const ids = apps.map((a) => a.id);
+    const positions = ids.map((id) => nodes.get(id).group.position);
+    const edgeKeys = new Set();
+    const edges = [];
+    const dist = (i, j) => positions[i].distanceTo(positions[j]);
+    const addEdge = (i, j) => {
+      if (i === j) return;
+      const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+      if (edgeKeys.has(key)) return;
+      edgeKeys.add(key);
+      edges.push([i, j]);
+    };
+
+    // Minimum spanning tree: guarantees every node belongs to one connected network.
+    const inTree = new Set([0]);
+    while (inTree.size < ids.length) {
+      let best = null;
+      for (const i of inTree) {
+        for (let j = 0; j < ids.length; j += 1) {
+          if (inTree.has(j)) continue;
+          const d = dist(i, j);
+          if (!best || d < best.d) best = { i, j, d };
+        }
+      }
+      if (!best) break;
+      addEdge(best.i, best.j);
+      inTree.add(best.j);
+    }
+
+    // Nearest-neighbour cross links give the network a mesh-like topology.
+    const maxEdges = Math.min(ids.length * 2, 48);
+    for (let i = 0; i < ids.length && edges.length < maxEdges; i += 1) {
+      const nearest = positions
+        .map((_, j) => ({ j, d: dist(i, j) }))
+        .filter((x) => x.j !== i)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 2);
+      for (const n of nearest) {
+        if (edges.length >= maxEdges) break;
+        addEdge(i, n.j);
+      }
+    }
+
+    edges.forEach(([i, j], index) => {
+      const a = nodes.get(ids[i]);
+      const b = nodes.get(ids[j]);
+      const color = a.color.clone().lerp(b.color, 0.5).lerp(new THREE.Color(0xffffff), 0.18);
+      const baseOpacity = index < ids.length - 1 ? 0.46 : 0.3;
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([positions[i], positions[j]]),
+        new THREE.LineBasicMaterial({
+          color,
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      connectionGroup.add(line);
+      connections.push({ a: ids[i], b: ids[j], line, baseOpacity });
+
+      if (index % 2 === 0 && pulses.length < 12) {
+        const pulse = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 6, 6),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          }),
+        );
+        connectionGroup.add(pulse);
+        pulses.push({ mesh: pulse, a: ids[i], b: ids[j], t: (index * 0.37) % 1, speed: 0.22 + (index % 4) * 0.06 });
+      }
+    });
+  }
+
+  function setApps(apps) {
+    clearConnections();
+    while (tetherGroup.children.length) {
+      const obj = tetherGroup.children.pop();
+      obj.geometry?.dispose();
+      obj.material?.dispose();
+    }
+    for (const node of nodes.values()) disposeNode(node);
+    nodes.clear();
+    hitMeshes.length = 0;
+    matchedIds = new Set(apps.map((a) => a.id));
+
+    baseRadius = Math.max(35, 35 * Math.sqrt(apps.length / 8));
+    updateDefaultRadius(true);
+    const compactLabels = apps.length > 10;
+    const colors = assignNodeColors(apps);
+
+    const coreFactories = [
+      () => new THREE.OctahedronGeometry(0.26, 0),
+      () => new THREE.TetrahedronGeometry(0.3, 0),
+      () => new THREE.BoxGeometry(0.34, 0.34, 0.34),
+      () => new THREE.IcosahedronGeometry(0.24, 0),
+      () => new THREE.SphereGeometry(0.22, 8, 6),
+    ];
+
+    apps.forEach((app, index) => {
+      const seed = hashString(app.id);
+      const rand = mulberry32(seed);
+      const group = new THREE.Group();
+      const angle = index * 2.39996323;
+      const distance = apps.length <= 1 ? 0 : 3.2 + Math.sqrt(index + 1) * 1.95;
+      group.position.set(
+        Math.cos(angle) * distance,
+        Math.sin(index * 1.7) * 2.1 + (index % 3) * 0.55 - 0.8,
+        Math.sin(angle) * distance,
+      );
+
+      const colorHex = colors[index];
+      const color = new THREE.Color(colorHex);
+
+      const wire = new THREE.LineSegments(buildNodeGeometry(index, seed), new THREE.LineBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      }));
+      group.add(wire);
+
+      const core = new THREE.Mesh(
+        coreFactories[seed % coreFactories.length](),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      group.add(core);
+
+      const halos = [];
+      const haloCount = (app.featured ? 2 : 1) + (seed % 2);
+      for (let h = 0; h < haloCount; h += 1) {
+        const baseOpacity = h === 0 ? 0.34 : 0.16;
+        const halo = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(circlePoints(1.28 + h * 0.34 + rand() * 0.3, 48)),
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: baseOpacity, depthWrite: false }),
+        );
+        halo.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+        halo.userData.baseOpacity = baseOpacity;
+        group.add(halo);
+        halos.push(halo);
+      }
+
+      const label = makeLabel(
+        app.name,
+        compactLabels && !app.featured ? '' : app.url.replace(/^https?:\/\//, ''),
+        colorHex,
+      );
+      label.position.set(0, 1.7 + (index % 3) * 0.42, 0);
+      group.add(label);
+
+      const floorY = -7;
+      const tether = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          group.position.clone(),
+          new THREE.Vector3(group.position.x, floorY, group.position.z),
+        ]),
+        new THREE.LineBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      tetherGroup.add(tether);
+
+      const footprint = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(circlePoints(0.62 + rand() * 0.28, 32)),
+        new THREE.LineBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.3,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      footprint.rotation.x = -Math.PI / 2;
+      footprint.position.set(group.position.x, floorY + 0.02, group.position.z);
+      tetherGroup.add(footprint);
+
+      const hit = new THREE.Mesh(sphereGeo, hitMaterial);
+      hit.userData.appId = app.id;
+      group.add(hit);
+      hitMeshes.push(hit);
+
+      root.add(group);
+      nodes.set(app.id, {
+        app,
+        group,
+        wire,
+        core,
+        halos,
+        label,
+        tether,
+        footprint,
+        color,
+        opacity: 1,
+        labelOpacity: 0.78,
+        spin: 0.1 + rand() * 0.18,
+        spinX: (rand() - 0.5) * 0.14,
+        phase: rand() * Math.PI * 2,
+        baseScale: 0.9 + rand() * 0.22,
+        featured: Boolean(app.featured),
+        compactLabels,
+      });
+    });
+
+    buildConnections(apps);
+    updateTargets();
+  }
+
+  function updateTargets() {
+    for (const [id, node] of nodes) {
+      const matched = matchedIds.has(id);
+      const isActive = id === hoveredId || id === selectedId;
+      node.targetOpacity = !matched ? 0.09 : isActive ? 1 : 0.92;
+      node.targetLabel = !matched ? 0.04 : isActive ? 1
+        : (node.compactLabels ? (node.featured ? 0.9 : 0.32) : (node.featured ? 0.95 : 0.76));
+      node.targetScale = isActive ? 1.32 : (matched ? node.baseScale : 0.75);
+    }
+  }
+
+  function setFilter(ids) {
+    matchedIds = new Set(ids);
+    updateTargets();
+  }
+
+  function setSelected(id) {
+    selectedId = id;
+    if (id && nodes.has(id)) {
+      const node = nodes.get(id);
+      root.updateMatrixWorld(true);
+      focusTarget = node.group.getWorldPosition(new THREE.Vector3());
+      desired.radius = Math.min(desired.radius, defaultRadius * 0.52);
+    } else {
+      focusTarget.set(0, 0, 0);
+      desired.radius = defaultRadius;
+    }
+    updateTargets();
+  }
+
+  function nodeScreenPos(id) {
+    if (!id || !nodes.has(id)) return null;
+    root.updateMatrixWorld(true);
+    const v = nodes.get(id).group.getWorldPosition(new THREE.Vector3()).project(camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }
+
+  function setHovered(id, clientX, clientY) {
+    if (hoveredId === id) return;
+    hoveredId = id;
+    updateTargets();
+    canvas.style.cursor = id ? 'pointer' : 'grab';
+    callbacks.onHover?.(id, clientX, clientY, nodeScreenPos(id));
+  }
+
+  function setTheme(next) {
+    theme = next;
+    const color = THEME_COLORS[next] || THEME_COLORS.green;
+    renderer.setClearColor(next === 'amber' ? 0x0a0703 : next === 'cyan' ? 0x03080b : 0x040806, 1);
+    scene.fog.color.setHex(next === 'amber' ? 0x0a0703 : next === 'cyan' ? 0x03080b : 0x040806);
+    gridMaterial.color.setHex(color);
+    starMaterial.color.setHex(color);
+    ringGroup.children.forEach((ring) => ring.material.color.setHex(color));
+    // Node colours stay unique per app across theme changes.
+  }
+
+  function raycast(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(hitMeshes, false);
+    return hits.length ? hits[0].object.userData.appId : null;
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    dragging = true;
+    pointerMoved = false;
+    lastX = downX = event.clientX;
+    lastY = downY = event.clientY;
+    velocityTheta = velocityPhi = 0;
+    canvas.setPointerCapture?.(event.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (dragging) {
+      const dx = event.clientX - lastX;
+      const dy = event.clientY - lastY;
+      lastX = event.clientX;
+      lastY = event.clientY;
+      if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) pointerMoved = true;
+      desired.theta -= dx * 0.005;
+      desired.phi = Math.max(0.22, Math.min(1.48, desired.phi - dy * 0.005));
+      velocityTheta = -dx * 0.0015;
+      velocityPhi = -dy * 0.001;
+      if (hoveredId) setHovered(null);
+    } else {
+      setHovered(raycast(event.clientX, event.clientY), event.clientX, event.clientY);
+    }
+  });
+
+  canvas.addEventListener('pointerup', (event) => {
+    if (!dragging) return;
+    dragging = false;
+    canvas.releasePointerCapture?.(event.pointerId);
+    if (!pointerMoved) {
+      const id = raycast(event.clientX, event.clientY);
+      if (id) callbacks.onSelect?.(id);
+      else callbacks.onBackgroundClick?.();
+    }
+  });
+
+  canvas.addEventListener('dblclick', (event) => {
+    const id = raycast(event.clientX, event.clientY);
+    if (id) callbacks.onLaunch?.(id);
+  });
+
+  canvas.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    desired.radius = Math.max(7, Math.min(72, desired.radius + event.deltaY * 0.022));
+  }, { passive: false });
+
+  canvas.addEventListener('pointerleave', () => {
+    if (!dragging) setHovered(null);
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+  });
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const elapsed = clock.elapsedTime;
+
+    if (!dragging && !reducedMotion) {
+      desired.theta += velocityTheta;
+      desired.phi = Math.max(0.22, Math.min(1.48, desired.phi + velocityPhi));
+      velocityTheta *= 0.94;
+      velocityPhi *= 0.94;
+    }
+
+    const damp = 1 - Math.exp(-dt * 6);
+    spherical.theta += (desired.theta - spherical.theta) * damp;
+    spherical.phi += (desired.phi - spherical.phi) * damp;
+    spherical.radius += (desired.radius - spherical.radius) * damp;
+    cameraTarget.lerp(focusTarget, damp);
+
+    camera.position.set(
+      cameraTarget.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta),
+      cameraTarget.y + spherical.radius * Math.cos(spherical.phi),
+      cameraTarget.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta),
+    );
+    camera.lookAt(cameraTarget);
+
+    if (!reducedMotion) {
+      root.rotation.y += dt * 0.028;
+      stars.rotation.y -= dt * 0.006;
+    }
+
+    for (const node of nodes.values()) {
+      const lerp = 1 - Math.exp(-dt * 7);
+      node.opacity += ((node.targetOpacity ?? 1) - node.opacity) * lerp;
+      node.labelOpacity += ((node.targetLabel ?? 0.6) - node.labelOpacity) * lerp;
+      const scale = node.opacity > 0.02
+        ? ((node.targetScale ?? 1) + (node.featured && !reducedMotion ? Math.sin(elapsed * 1.6 + node.phase) * 0.045 : 0))
+        : 0.75;
+      node.group.scale.setScalar(scale);
+      node.wire.material.opacity = node.opacity;
+      node.core.material.opacity = node.opacity * 0.55;
+      node.label.material.opacity = node.labelOpacity;
+      node.halos.forEach((halo, i) => {
+        halo.material.opacity = node.opacity * halo.userData.baseOpacity;
+        if (!reducedMotion) halo.rotation.z -= dt * node.spin * (i % 2 ? -0.55 : 0.6);
+      });
+      if (!reducedMotion) {
+        node.wire.rotation.y += dt * node.spin;
+        node.wire.rotation.x += dt * node.spinX;
+        node.core.rotation.y -= dt * node.spin * 0.8;
+      }
+    }
+
+    for (const conn of connections) {
+      const na = nodes.get(conn.a);
+      const nb = nodes.get(conn.b);
+      if (!na || !nb) continue;
+      const strength = Math.min(na.opacity, nb.opacity);
+      const active = conn.a === hoveredId || conn.b === hoveredId
+        || conn.a === selectedId || conn.b === selectedId;
+      conn.line.material.opacity = (active ? 0.85 : conn.baseOpacity) * strength;
+    }
+    if (!reducedMotion) {
+      for (const pulse of pulses) {
+        const na = nodes.get(pulse.a);
+        const nb = nodes.get(pulse.b);
+        if (!na || !nb) continue;
+        pulse.t = (pulse.t + dt * pulse.speed) % 1;
+        pulse.mesh.position.lerpVectors(na.group.position, nb.group.position, pulse.t);
+        pulse.mesh.material.opacity = 0.9 * Math.min(na.opacity, nb.opacity);
+      }
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+
+  return {
+    setApps,
+    setFilter,
+    setSelected,
+    setTheme,
+    setAvailableWidth(fraction) {
+      widthScale = Math.max(0.68, Math.min(1, 1 - 0.3 * (fraction - 0.42) / 0.54));
+      updateDefaultRadius();
+    },
+    resetCamera() {
+      desired.theta = 0.35;
+      desired.phi = 1.0;
+      desired.radius = defaultRadius;
+      focusTarget.set(0, 0, 0);
+      velocityTheta = velocityPhi = 0;
+    },
+  };
+}
