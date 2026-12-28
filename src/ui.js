@@ -121,6 +121,87 @@ export function triggerLaunchFlash() {
   el.classList.add('active');
 }
 
+const RAIN_GLYPHS = '01ABCDEF<>[]{}#$%&*+-/:;~';
+export function initDataRain() {
+  const container = $('data-rain');
+  if (!container || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const columns = [];
+  const count = 14;
+  for (let i = 0; i < count; i += 1) {
+    const span = document.createElement('span');
+    const lines = Array.from({ length: 14 }, () =>
+      Array.from({ length: 3 }, () => RAIN_GLYPHS[Math.floor(Math.random() * RAIN_GLYPHS.length)]).join(''));
+    span.textContent = lines.join('\n');
+    container.appendChild(span);
+    columns.push({ span, lines });
+  }
+  setInterval(() => {
+    for (const col of columns) {
+      col.lines.pop();
+      const next = Array.from({ length: 3 }, () =>
+        RAIN_GLYPHS[Math.floor(Math.random() * RAIN_GLYPHS.length)]).join('');
+      col.lines.unshift(next);
+      col.span.textContent = col.lines.join('\n');
+    }
+  }, 240);
+}
+
+export function triggerGlitch() {
+  document.body.classList.add('glitch-active');
+  setTimeout(() => document.body.classList.remove('glitch-active'), 350);
+}
+
+export function replayBoot() {
+  let overlay = $('boot');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.className = 'boot';
+    overlay.id = 'boot';
+    overlay.setAttribute('role', 'status');
+    overlay.innerHTML = '<div class="boot-inner"><pre class="boot-logo"></pre><div class="boot-lines"></div></div>';
+    document.body.appendChild(overlay);
+  }
+  overlay.classList.remove('done');
+  const logo = overlay.querySelector('.boot-logo');
+  if (!logo.textContent) {
+    logo.textContent = [
+      '  __     ___   ___  __  __  ___  ___     ___  ___ ',
+      '  \\ \\   / / \\ |_ _| \\ \\/ / |_ _|/ _ \\   |_ _|/ _ \\',
+      '   \\ \\ / / _ \\ | |   \\  /   | | | | | |   | | | | | |',
+      '    \\ V / ___ \\| |   /  \\   | | | |_| |   | | | |_| |',
+      '     \\_/_/   \\_\\___/_/\\_\\ |___|\\___/   |___|\\___/',
+    ].join('\n');
+  }
+  const lines = overlay.querySelector('.boot-lines');
+  lines.innerHTML = '';
+  const entries = [
+    'VOID BIOS v1.0.4 .............................. OK',
+    'MOUNTING /dev/vercel .......................... OK',
+    'INITIALIZING PHOSPHOR DISPLAY ................. OK',
+    'SPINNING UP WIREFRAME VOID .................... OK',
+    'INDEXING DEPLOYMENT NODES ..................... OK',
+  ];
+  let i = 0;
+  const step = () => {
+    if (i >= entries.length) {
+      setTimeout(() => overlay.classList.add('done'), 220);
+      return;
+    }
+    const div = document.createElement('div');
+    div.className = 'boot-line-ok';
+    div.textContent = entries[i];
+    lines.appendChild(div);
+    i += 1;
+    setTimeout(step, 110);
+  };
+  step();
+}
+
+export function updateTelemetry(text) {
+  const el = $('footer-telemetry');
+  if (el) el.textContent = text;
+}
+
 export function renderStatus(catalog, state) {
   const count = state.apps.length;
   $('status-count').textContent = `${String(count).padStart(2, '0')} NODES`;

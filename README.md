@@ -45,6 +45,8 @@ Type in the terminal (press `/` to focus it):
 | `theme green\|amber\|cyan\|light` | Change display theme (including light paper mode) |
 | `reset` | Clear filters and reset camera |
 | `sync` | Re-fetch deployments from Vercel |
+| `sound on\|off` | Toggle optional CRT hum and UI audio (off by default) |
+| `glitch` / `pulse` / `reboot` | Trigger a CRT glitch, hub shockwave, or boot sequence replay |
 | `whoami` | Show connection and permission status |
 | `auth <passcode>` | Unlock owner mode (or click `[ AUTH ]`) |
 | `add <name> <https://url>` | Owner: create a manual node |
@@ -52,7 +54,7 @@ Type in the terminal (press `/` to focus it):
 | `hide` / `show` / `feature` / `unfeature <id>` | Owner: quick visibility and featured toggles |
 | `clear` | Clear terminal output |
 
-**3D controls:** drag to orbit, scroll to zoom, click a node to focus it, double-click to launch, `Esc` to reset. On mobile or when WebGL / reduced motion is unavailable, the app defaults to the accessible list view.
+**3D controls:** drag to orbit, scroll to zoom, click a node to focus it, double-click to launch, `1`–`9` to focus a node, `Esc` to reset. Shareable `#app=<id>` links auto-focus a node on load. Both side panels dock at the bottom, collapsed by default (blinking `▲` expands; `Ctrl+1` / `Ctrl+2` / `Ctrl+0`). On mobile or when WebGL / reduced motion is unavailable, the app defaults to the accessible list view.
 
 ## How syncing works
 

@@ -329,32 +329,21 @@ export function createVoidScene(canvas, callbacks = {}) {
   root.add(connectionGroup);
 
 
-  // Wireframe floor grid
-  const gridMaterial = new THREE.LineBasicMaterial({
-    color: THEME_COLORS.green,
-    transparent: true,
-    opacity: 0.2,
-    depthWrite: false,
-  });
-  const grid = new THREE.GridHelper(200, 50, THEME_COLORS.green, THEME_COLORS.green);
-  grid.position.y = -7;
-  grid.material = gridMaterial;
-  scene.add(grid);
-
-  // Horizon rings for depth
-  const ringGroup = new THREE.Group();
-  ringGroup.position.y = -6.92;
-  for (const r of [8, 18, 30, 46]) {
+  // Pulsing three-layer wireframe grid floor
+  const gridLayers = [0, 1, 2].map((i) => {
+    const baseOpacity = [0.2, 0.1, 0.06][i];
     const mat = new THREE.LineBasicMaterial({
       color: THEME_COLORS.green,
       transparent: true,
-      opacity: 0.13,
+      opacity: baseOpacity,
       depthWrite: false,
     });
-    const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(circlePoints(r, 80)), mat);
-    ringGroup.add(ring);
-  }
-  scene.add(ringGroup);
+    const g = new THREE.GridHelper(200, [50, 25, 10][i], THEME_COLORS.green, THEME_COLORS.green);
+    g.position.y = -7 + i * 0.015;
+    g.material = mat;
+    scene.add(g);
+    return { grid: g, baseOpacity, phase: i * 2.1 };
+  });
 
   // Star / data dust field
   const starCount = 1100;
@@ -380,6 +369,8 @@ export function createVoidScene(canvas, callbacks = {}) {
   const nodes = new Map();
   const connections = [];
   const pulses = [];
+  const pulseWaves = [];
+  const pointerNorm = { x: 0, y: 0 };
   let orbitRings = [];
   let hasHub = false;
   const hitMeshes = [];
@@ -630,14 +621,14 @@ export function createVoidScene(canvas, callbacks = {}) {
       group.add(core);
 
       const halos = [];
-      const haloCount = isHub ? 4 : (app.featured ? 2 : 1) + (seed % 2);
+      const haloCount = isHub ? 2 : (app.featured ? 2 : 1) + (seed % 2);
       for (let h = 0; h < haloCount; h += 1) {
         const baseOpacity = theme === 'light'
           ? (h === 0 ? 0.55 : 0.32)
           : (h === 0 ? 0.34 : 0.16);
         const halo = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(circlePoints(
-            isHub ? 1.35 + h * 0.42 : 1.28 + h * 0.34 + rand() * 0.3,
+            isHub ? 1.3 + h * 0.3 : 1.28 + h * 0.34 + rand() * 0.3,
             48,
           )),
           new THREE.LineBasicMaterial({ color, transparent: true, opacity: baseOpacity, depthWrite: false }),
@@ -649,7 +640,8 @@ export function createVoidScene(canvas, callbacks = {}) {
       }
 
       const labelText = app.name;
-      const labelSubtitle = compactLabels && !app.featured ? '' : app.url.replace(/^https?:\/\//, '');
+      const keyHint = index < 9 ? `[${index + 1}] ` : '';
+      const labelSubtitle = `${keyHint}${compactLabels && !app.featured ? '' : app.url.replace(/^https?:\/\//, '')}`;
       const label = makeLabel(labelText, labelSubtitle, displayHex, theme === 'light');
       label.position.set(0, isHub ? 1.75 : 1.65 + (index % 4) * 0.48, 0);
       if (isHub) label.scale.set(2.5, 0.55, 1);
@@ -678,6 +670,7 @@ export function createVoidScene(canvas, callbacks = {}) {
         spinX: (rand() - 0.5) * 0.14,
         phase: rand() * Math.PI * 2,
         baseScale: isHub ? 2.05 : 0.9 + rand() * 0.22,
+        baseY: group.position.y,
         isHub,
         featured: Boolean(app.featured),
         compactLabels,
@@ -748,16 +741,14 @@ export function createVoidScene(canvas, callbacks = {}) {
     renderer.setClearColor(bg, 1);
     scene.fog.color.setHex(bg);
     scene.fog.density = isLight ? 0.011 : 0.019;
-    gridMaterial.color.setHex(color);
-    gridMaterial.opacity = isLight ? 0.22 : 0.2;
+    gridLayers.forEach((layer, i) => {
+      layer.baseOpacity = (isLight ? [0.22, 0.11, 0.07] : [0.2, 0.1, 0.06])[i];
+      layer.grid.material.color.setHex(color);
+    });
     starMaterial.color.setHex(color);
     starMaterial.opacity = isLight ? 0.3 : 0.42;
     starMaterial.blending = themeBlending;
     starMaterial.needsUpdate = true;
-    ringGroup.children.forEach((ring) => {
-      ring.material.color.setHex(color);
-      ring.material.opacity = isLight ? 0.16 : 0.13;
-    });
     trailMaterial.uniforms.lightMode.value = isLight ? 1 : 0;
 
     // Ink blending on paper keeps lines crisp; additive glow only works on dark displays.
@@ -806,6 +797,27 @@ export function createVoidScene(canvas, callbacks = {}) {
     }
     updateTargets();
   }
+
+  function triggerPulse() {
+    const mat = new THREE.LineBasicMaterial({
+      color: THEME_COLORS[theme],
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+      blending: themeBlending,
+    });
+    const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(circlePoints(1, 72)), mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = hasHub ? 0.5 : 0;
+    ring.frustumCulled = false;
+    root.add(ring);
+    pulseWaves.push({ ring, t: 0 });
+  }
+
+  window.addEventListener('pointermove', (event) => {
+    pointerNorm.x = (event.clientX / window.innerWidth) * 2 - 1;
+    pointerNorm.y = (event.clientY / window.innerHeight) * 2 - 1;
+  });
 
   function raycast(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
@@ -900,8 +912,8 @@ export function createVoidScene(canvas, callbacks = {}) {
     cameraTarget.lerp(focusTarget, damp);
 
     camera.position.set(
-      cameraTarget.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta),
-      cameraTarget.y + spherical.radius * Math.cos(spherical.phi),
+      cameraTarget.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta) + pointerNorm.x * 1.1,
+      cameraTarget.y + spherical.radius * Math.cos(spherical.phi) + pointerNorm.y * 0.75,
       cameraTarget.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta),
     );
     camera.lookAt(cameraTarget);
@@ -911,6 +923,10 @@ export function createVoidScene(canvas, callbacks = {}) {
       stars.rotation.y -= dt * 0.006;
       for (const ring of orbitRings) ring.rotation.y += dt * ring.userData.speed;
     }
+    gridLayers.forEach((layer, i) => {
+      layer.grid.material.opacity = layer.baseOpacity * (0.65 + 0.35 * Math.sin(elapsed * 1.5 + layer.phase));
+      layer.grid.position.y = -7 + i * 0.015 + (reducedMotion ? 0 : Math.sin(elapsed * 0.7 + layer.phase) * 0.04);
+    });
     root.updateMatrixWorld(true);
     if (hoveredId) callbacks.onReticleMove?.(hoveredId, nodeScreenPos(hoveredId));
 
@@ -922,6 +938,9 @@ export function createVoidScene(canvas, callbacks = {}) {
         ? ((node.targetScale ?? 1) + (node.featured && !reducedMotion ? Math.sin(elapsed * 1.6 + node.phase) * 0.045 : 0))
         : 0.75;
       node.group.scale.setScalar(scale);
+      if (!node.isHub && !reducedMotion) {
+        node.group.position.y = node.baseY + Math.sin(elapsed * 0.8 + node.phase) * 0.14;
+      }
       node.wire.material.opacity = node.opacity;
       node.core.material.opacity = node.opacity * 0.55;
       node.label.material.opacity = node.labelOpacity;
@@ -966,6 +985,20 @@ export function createVoidScene(canvas, callbacks = {}) {
       }
     }
 
+    for (let i = pulseWaves.length - 1; i >= 0; i -= 1) {
+      const wave = pulseWaves[i];
+      wave.t += dt / 1.4;
+      if (wave.t >= 1) {
+        root.remove(wave.ring);
+        wave.ring.geometry.dispose();
+        wave.ring.material.dispose();
+        pulseWaves.splice(i, 1);
+      } else {
+        wave.ring.scale.setScalar(1 + wave.t * 34);
+        wave.ring.material.opacity = (1 - wave.t) * 0.7;
+      }
+    }
+
     if (postEnabled) {
       renderer.setRenderTarget(rtScene);
       renderer.clear();
@@ -998,6 +1031,7 @@ export function createVoidScene(canvas, callbacks = {}) {
     setFilter,
     setSelected,
     setTheme,
+    triggerPulse,
     setAvailableWidth(fraction) {
       widthScale = Math.max(0.68, Math.min(1, 1 - 0.3 * (fraction - 0.42) / 0.54));
       updateDefaultRadius();

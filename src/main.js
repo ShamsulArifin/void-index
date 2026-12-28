@@ -1,10 +1,13 @@
 import { fetchCatalog, getPasscode, saveOverrides, setPasscode, verifyPasscode } from './api.js';
 import { createVoidScene } from './scene.js';
+import { sound } from './sound.js';
 import { cycleTheme, filteredApps, set, state, subscribe } from './state.js';
 import { createTerminal } from './terminal.js';
 import {
   hideReticle,
+  initDataRain,
   printIntro,
+  replayBoot,
   renderAdmin,
   renderDetail,
   renderList,
@@ -12,7 +15,9 @@ import {
   showHoverTip,
   showReticle,
   toast,
+  triggerGlitch,
   triggerLaunchFlash,
+  updateTelemetry,
 } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,6 +61,7 @@ function launch(id) {
   }
   window.open(app.url, '_blank', 'noopener,noreferrer');
   triggerLaunchFlash();
+  sound.launch();
   terminal.printLines([{ text: `LAUNCH ↗ ${app.name} :: ${app.url}`, type: 'ok' }]);
 }
 
@@ -66,6 +72,7 @@ function focusNode(id, switchToGrid = true) {
     return;
   }
   set({ selectedId: app.id, adminMode: 'view', ...(switchToGrid && state.webgl ? { view: 'grid' } : {}) });
+  if (location.hash !== `#app=${app.id}`) history.replaceState(null, '', `#app=${app.id}`);
   terminal.printLines([
     { text: `> FOCUS [${app.id}] :: ${app.name}`, type: 'ok' },
     { text: `  URL: ${app.url}`, type: 'dim' },
@@ -146,12 +153,14 @@ const scene = createVoidScene($('void-canvas'), {
     const app = state.apps.find((a) => a.id === id);
     if (app) {
       set({ selectedId: id, adminMode: 'view' });
+      if (location.hash !== `#app=${id}`) history.replaceState(null, '', `#app=${id}`);
       terminal.printLines([{ text: `> SELECT [${id}] :: ${app.name}  (double-click to launch)`, type: 'dim' }]);
     }
   },
   onLaunch: (id) => launch(id),
   onHover: (id, x, y, screenPos) => {
     const app = id ? state.apps.find((a) => a.id === id) : null;
+    if (id) sound.hover();
     showHoverTip(app, x, y, screenPos);
     showReticle(id, screenPos, app);
   },
@@ -199,6 +208,8 @@ function executeCommand(raw) {
         { text: '  theme green|amber|cyan|light  switch display theme' },
         { text: '  reset                  clear filters and reset camera' },
         { text: '  sync                   re-fetch Vercel deployments' },
+        { text: '  sound on|off           toggle CRT ambience & UI audio' },
+        { text: '  glitch | pulse | reboot  trigger visual effects' },
         { text: '  whoami                 show connection and permission status' },
         { text: '  auth <passcode>        unlock owner controls' },
         { text: '  add <name> <url>       [owner] create a manual node' },
@@ -280,6 +291,26 @@ function executeCommand(raw) {
 
     case 'sync':
       syncCatalog({ refresh: true });
+      return;
+
+    case 'sound':
+      sound.setEnabled(arg === 'on' ? true : arg === 'off' ? false : !sound.isEnabled());
+      terminal.printLines([{ text: `AUDIO: ${sound.isEnabled() ? 'ON' : 'OFF'}`, type: 'dim' }]);
+      toast(`Audio ${sound.isEnabled() ? 'on' : 'off'}`);
+      return;
+
+    case 'glitch':
+      triggerGlitch();
+      sound.hover();
+      return;
+
+    case 'pulse':
+      scene?.triggerPulse();
+      sound.hover();
+      return;
+
+    case 'reboot':
+      replayBoot();
       return;
 
     case 'whoami':
@@ -413,8 +444,8 @@ function renderAll(stateNow, changed) {
 
   $('terminal-panel').classList.toggle('collapsed', stateNow.leftCollapsed);
   $('readout-panel').classList.toggle('collapsed', stateNow.rightCollapsed);
-  $('collapse-left').innerHTML = stateNow.leftCollapsed ? '<span class="blink-glyph">[ ▲ ]</span>' : '[ ▼ ]';
-  $('collapse-right').innerHTML = stateNow.rightCollapsed ? '<span class="blink-glyph">[ ▲ ]</span>' : '[ ▼ ]';
+  $('collapse-left').innerHTML = stateNow.leftCollapsed ? '[ <span class="blink-glyph">▲</span> ]' : '[ ▼ ]';
+  $('collapse-right').innerHTML = stateNow.rightCollapsed ? '[ <span class="blink-glyph">▲</span> ]' : '[ ▼ ]';
   $('collapse-left').title = stateNow.leftCollapsed ? 'Expand terminal (Ctrl+1)' : 'Collapse terminal (Ctrl+1)';
   $('collapse-right').title = stateNow.rightCollapsed ? 'Expand readout (Ctrl+2)' : 'Collapse readout (Ctrl+2)';
   $('btn-panels').classList.toggle('active', stateNow.leftCollapsed && stateNow.rightCollapsed);
@@ -518,6 +549,8 @@ $('btn-admin').addEventListener('click', () => {
   }
 });
 
+$('cmd').addEventListener('keydown', () => sound.key());
+
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey && event.key === '1') {
     event.preventDefault();
@@ -534,8 +567,49 @@ document.addEventListener('keydown', (event) => {
     scene?.resetCamera();
     showHoverTip(null);
     hideReticle();
+    if (location.hash) history.replaceState(null, '', location.pathname);
+  } else if (!event.ctrlKey && !event.altKey && !event.metaKey
+    && /^[1-9]$/.test(event.key)
+    && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+    const app = state.apps[Number(event.key) - 1];
+    if (app) focusNode(app.id);
   }
 });
+
+window.addEventListener('hashchange', () => {
+  const match = location.hash.match(/^#app=(.+)$/);
+  if (match && state.apps.some((a) => a.id === match[1])) focusNode(match[1]);
+});
+
+const cursor = { x: 0, y: 0 };
+window.addEventListener('pointermove', (event) => {
+  cursor.x = event.clientX;
+  cursor.y = event.clientY;
+});
+
+const startedAt = Date.now();
+let frames = 0;
+let fps = 0;
+let lastFpsAt = performance.now();
+function countFrames(now) {
+  frames += 1;
+  if (now - lastFpsAt >= 1000) {
+    fps = Math.round((frames * 1000) / (now - lastFpsAt));
+    frames = 0;
+    lastFpsAt = now;
+  }
+  requestAnimationFrame(countFrames);
+}
+requestAnimationFrame(countFrames);
+
+setInterval(() => {
+  const secs = Math.floor((Date.now() - startedAt) / 1000);
+  const hh = String(Math.floor(secs / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+  const ss = String(secs % 60).padStart(2, '0');
+  const filter = state.query || (state.tags.length ? state.tags.map((t) => `#${t}`).join(',') : 'ALL');
+  updateTelemetry(`UPTIME ${hh}:${mm}:${ss} // ${fps} FPS // FILTER: ${filter.toUpperCase()} // CUR ${cursor.x},${cursor.y}`);
+}, 1000);
 
 subscribe(renderAll);
 
@@ -543,9 +617,14 @@ subscribe(renderAll);
 document.body.dataset.theme = state.theme;
 scene?.setTheme(state.theme);
 renderAll(state, ['theme', 'apps', 'query', 'tags', 'selectedId']);
+initDataRain();
+$('shell').classList.add('power-on');
 await boot();
+setTimeout(() => $('shell').classList.remove('power-on'), 600);
 await syncCatalog({ quiet: true });
 printIntro(terminal, state.catalogMeta);
+const deepLink = location.hash.match(/^#app=(.+)$/);
+if (deepLink && state.apps.some((a) => a.id === deepLink[1])) focusNode(deepLink[1]);
 terminal.focus();
 
 // Silent background refresh every 5 minutes to pick up new Vercel deployments
