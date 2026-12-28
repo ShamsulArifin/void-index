@@ -3,13 +3,16 @@ import { createVoidScene } from './scene.js';
 import { cycleTheme, filteredApps, set, state, subscribe } from './state.js';
 import { createTerminal } from './terminal.js';
 import {
+  hideReticle,
   printIntro,
   renderAdmin,
   renderDetail,
   renderList,
   renderStatus,
   showHoverTip,
+  showReticle,
   toast,
+  triggerLaunchFlash,
 } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -52,6 +55,7 @@ function launch(id) {
     return;
   }
   window.open(app.url, '_blank', 'noopener,noreferrer');
+  triggerLaunchFlash();
   terminal.printLines([{ text: `LAUNCH ↗ ${app.name} :: ${app.url}`, type: 'ok' }]);
 }
 
@@ -146,11 +150,16 @@ const scene = createVoidScene($('void-canvas'), {
     }
   },
   onLaunch: (id) => launch(id),
-  onHover: (id, x, y) => {
+  onHover: (id, x, y, screenPos) => {
     const app = id ? state.apps.find((a) => a.id === id) : null;
-    showHoverTip(app, x, y);
+    showHoverTip(app, x, y, screenPos);
+    showReticle(id, screenPos, app);
+  },
+  onReticleMove: (id, screenPos) => {
+    showReticle(id, screenPos, state.apps.find((a) => a.id === id));
   },
   onBackgroundClick: () => {
+    hideReticle();
     if (state.adminMode === 'view') set({ selectedId: null });
   },
   onUnavailable: () => {
@@ -187,7 +196,7 @@ function executeCommand(raw) {
         { text: '  focus <name|id>        focus the camera on a node' },
         { text: '  view grid|list         switch display mode' },
         { text: '  panels [left|right|hide|show]  collapse / expand side panels' },
-        { text: '  theme green|amber|cyan switch phosphor colour' },
+        { text: '  theme green|amber|cyan|light  switch display theme' },
         { text: '  reset                  clear filters and reset camera' },
         { text: '  sync                   re-fetch Vercel deployments' },
         { text: '  whoami                 show connection and permission status' },
@@ -256,11 +265,11 @@ function executeCommand(raw) {
       return;
 
     case 'theme':
-      if (['green', 'amber', 'cyan'].includes(arg)) {
+      if (['green', 'amber', 'cyan', 'light'].includes(arg)) {
         set({ theme: arg });
         localStorage.setItem('void-index.theme', arg);
-        terminal.printLines([{ text: `PHOSPHOR: ${arg.toUpperCase()}`, type: 'dim' }]);
-      } else terminal.printLines([{ text: 'USAGE: theme green|amber|cyan', type: 'warn' }]);
+        terminal.printLines([{ text: `DISPLAY: ${arg.toUpperCase()}`, type: 'dim' }]);
+      } else terminal.printLines([{ text: 'USAGE: theme green|amber|cyan|light', type: 'warn' }]);
       return;
 
     case 'reset':
@@ -417,7 +426,10 @@ function renderAll(stateNow, changed) {
   const listVisible = stateNow.view === 'list';
   $('list-view').classList.toggle('hidden', !listVisible);
   $('workspace').classList.toggle('hidden', listVisible);
-  if (listVisible) renderList(filteredApps(), stateNow, listHandlers);
+  if (listVisible) {
+    hideReticle();
+    renderList(filteredApps(), stateNow, listHandlers);
+  }
   if (stateNow.admin && stateNow.adminMode !== 'view') {
     renderAdmin(selectedApp(), stateNow, adminHandlers);
   } else {
@@ -511,6 +523,7 @@ document.addEventListener('keydown', (event) => {
     set({ selectedId: null, adminMode: 'view', query: '', tags: [] });
     scene?.resetCamera();
     showHoverTip(null);
+    hideReticle();
   }
 });
 

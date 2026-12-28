@@ -42,7 +42,7 @@ Type in the terminal (press `/` to focus it):
 | `focus <name\|id>` | Fly the camera to a node |
 | `view grid\|list` | Switch display mode |
 | `panels [left\|right\|hide\|show]` | Collapse/expand side panels (`Ctrl+1`, `Ctrl+2`, `Ctrl+0`) |
-| `theme green\|amber\|cyan` | Change phosphor colour |
+| `theme green\|amber\|cyan\|light` | Change display theme (including light paper mode) |
 | `reset` | Clear filters and reset camera |
 | `sync` | Re-fetch deployments from Vercel |
 | `whoami` | Show connection and permission status |

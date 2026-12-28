@@ -33,6 +33,51 @@ body[data-theme='cyan'] {
   --panel-bg: rgba(3, 12, 16, 0.78);
 }
 
+body[data-theme='light'] {
+  --phosphor: #10291d;
+  --phosphor-dim: #3e5e4c;
+  --phosphor-bright: #06150d;
+  --phosphor-rgb: 16, 41, 29;
+  --accent2: #9a3f0b;
+  --bg: #e7e3d5;
+  --panel-bg: rgba(243, 240, 229, 0.94);
+  --glow: 0 0 4px rgba(16, 41, 29, 0.12);
+  --text-glow: none;
+}
+body[data-theme='light'] .panel,
+body[data-theme='light'] .topbar,
+body[data-theme='light'] .statusbar,
+body[data-theme='light'] .list-view { border-color: rgba(16, 41, 29, 0.5); }
+body[data-theme='light'] .badge,
+body[data-theme='light'] .tag,
+body[data-theme='light'] .suggestion { color: var(--phosphor); border-color: rgba(16, 41, 29, 0.4); }
+body[data-theme='light'] .scanlines {
+  opacity: 0.22;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(27, 67, 50, 0.09) 3px,
+    rgba(27, 67, 50, 0.09) 4px
+  );
+}
+body[data-theme='light'] .vignette {
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(90, 80, 55, 0.18) 100%);
+}
+body[data-theme='light'] .field input,
+body[data-theme='light'] .field textarea { background: rgba(255, 255, 255, 0.72); }
+body[data-theme='light'] .hover-tip,
+body[data-theme='light'] .toast,
+body[data-theme='light'] .ret-telemetry { background: rgba(250, 248, 240, 0.96); }
+body[data-theme='light'] .launch-flash {
+  background: linear-gradient(
+    to bottom,
+    rgba(27, 67, 50, 0.5) 0%,
+    rgba(255, 255, 255, 0.96) 48%,
+    rgba(27, 67, 50, 0.5) 100%
+  );
+}
+
 * { box-sizing: border-box; }
 
 html, body {
@@ -602,6 +647,13 @@ button, input, textarea, select {
   padding: 4px 8px;
 }
 .ret-telemetry b { color: var(--phosphor-bright); font-weight: 600; }
+.reticle.flip .ret-telemetry {
+  left: auto;
+  right: 118px;
+  border-left: 0;
+  border-right: 1px solid var(--border-strong);
+  text-align: right;
+}
 
 /* CRT channel-switch launch flash */
 .launch-flash {

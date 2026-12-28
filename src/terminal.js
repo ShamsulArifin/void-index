@@ -60,7 +60,7 @@ export function createTerminal({ form, input, logEl, suggestionsEl, prefixEl, ru
         .map((app) => ({ text: app.id, insert: `${verb} ${app.id}`, submit: verb === 'open' || verb === 'focus' }));
     }
     if (verb === 'theme') {
-      return ['green', 'amber', 'cyan'].map((t) => ({ text: t, insert: `theme ${t}`, submit: true }));
+      return ['green', 'amber', 'cyan', 'light'].map((t) => ({ text: t, insert: `theme ${t}`, submit: true }));
     }
     if (verb === 'view') {
       return ['grid', 'list'].map((t) => ({ text: t, insert: `view ${t}`, submit: true }));

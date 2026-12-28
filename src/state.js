@@ -1,6 +1,6 @@
 import { getPasscode } from './api.js';
 
-const THEMES = ['green', 'amber', 'cyan'];
+const THEMES = ['green', 'amber', 'cyan', 'light'];
 
 export const state = {
   apps: [],

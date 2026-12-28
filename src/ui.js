@@ -22,9 +22,16 @@ export function showHoverTip(app, x, y, screenPos) {
   const meta = document.createElement('small');
   meta.textContent = app.url.replace(/^https?:\/\//, '');
   el.append(name, meta);
-  const px = screenPos ? screenPos.x + 62 : x;
+  const leftEdge = $('terminal-panel').classList.contains('collapsed')
+    ? 52 : $('terminal-panel').getBoundingClientRect().right + 10;
+  const rightEdge = $('readout-panel').classList.contains('collapsed')
+    ? window.innerWidth - 52 : $('readout-panel').getBoundingClientRect().left - 10;
+  const tipWidth = 290;
+  let px = screenPos ? screenPos.x + 62 : x;
+  if (screenPos && px + tipWidth > rightEdge) px = screenPos.x - 62 - tipWidth;
+  px = Math.max(leftEdge, Math.min(px, Math.max(leftEdge, rightEdge - tipWidth)));
   const py = screenPos ? screenPos.y - 62 : y;
-  el.style.left = `${Math.min(px, window.innerWidth - 260)}px`;
+  el.style.left = `${px}px`;
   el.style.top = `${Math.max(24, Math.min(py, window.innerHeight - 24))}px`;
   el.classList.remove('hidden');
 }
@@ -37,6 +44,9 @@ export function showReticle(id, screenPos, app) {
   }
   el.style.left = `${screenPos.x}px`;
   el.style.top = `${screenPos.y}px`;
+  const rightEdge = $('readout-panel').classList.contains('collapsed')
+    ? window.innerWidth - 20 : $('readout-panel').getBoundingClientRect().left - 10;
+  el.classList.toggle('flip', screenPos.x + 118 + 200 > rightEdge);
   const telemetry = $('reticle-telemetry');
   telemetry.innerHTML = '';
   const line1 = document.createElement('div');

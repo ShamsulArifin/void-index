@@ -4,6 +4,13 @@ const THEME_COLORS = {
   green: 0x33ff88,
   amber: 0xffb347,
   cyan: 0x5ce8ff,
+  light: 0x1b4332,
+};
+const THEME_BG = {
+  green: 0x040806,
+  amber: 0x0a0703,
+  cyan: 0x03080b,
+  light: 0xe7e3d5,
 };
 
 const NODE_PALETTE = [
@@ -139,6 +146,13 @@ function buildNodeGeometry(variant, seed) {
   return mergeLineGeometries(parts);
 }
 
+function themeColorFor(baseColor, theme) {
+  if (theme !== 'light') return baseColor.clone();
+  const hsl = { h: 0, s: 0, l: 0 };
+  baseColor.getHSL(hsl);
+  return new THREE.Color().setHSL(hsl.h, Math.min(0.95, hsl.s * 1.15), 0.14);
+}
+
 function assignNodeColors(apps) {
   const shuffled = [...NODE_PALETTE];
   const rand = mulberry32(0x56f7a11);
@@ -158,7 +172,7 @@ function assignNodeColors(apps) {
   });
 }
 
-function makeLabel(text, subtitle, colorHex) {
+function makeLabel(text, subtitle, colorHex, lightMode = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 112;
@@ -168,13 +182,13 @@ function makeLabel(text, subtitle, colorHex) {
   ctx.font = '600 36px "IBM Plex Mono", monospace';
   ctx.fillStyle = colorHex;
   ctx.shadowColor = colorHex;
-  ctx.shadowBlur = 12;
+  ctx.shadowBlur = lightMode ? 0 : 12;
   const trimmed = text.length > 22 ? `${text.slice(0, 21)}…` : text;
   ctx.fillText(`> ${trimmed.toUpperCase()}`, 16, 48);
 
   ctx.shadowBlur = 0;
   ctx.font = '400 22px "IBM Plex Mono", monospace';
-  ctx.fillStyle = 'rgba(215, 255, 235, 0.8)';
+  ctx.fillStyle = lightMode ? 'rgba(10, 28, 20, 0.92)' : 'rgba(215, 255, 235, 0.8)';
   ctx.fillText(subtitle.slice(0, 44), 16, 86);
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -193,6 +207,7 @@ function makeLabel(text, subtitle, colorHex) {
 
 export function createVoidScene(canvas, callbacks = {}) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let themeBlending = THREE.AdditiveBlending;
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -213,17 +228,25 @@ export function createVoidScene(canvas, callbacks = {}) {
   postScene.add(postQuad);
   const vertexShader = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
   const trailMaterial = new THREE.ShaderMaterial({
-    uniforms: { tCurrent: { value: null }, tPrev: { value: null }, decay: { value: 0.84 } },
+    uniforms: {
+      tCurrent: { value: null },
+      tPrev: { value: null },
+      decay: { value: 0.84 },
+      lightMode: { value: 0 },
+    },
     vertexShader,
     fragmentShader: `
       uniform sampler2D tCurrent;
       uniform sampler2D tPrev;
       uniform float decay;
+      uniform float lightMode;
       varying vec2 vUv;
       void main() {
         vec3 cur = texture2D(tCurrent, vUv).rgb;
-        vec3 prev = texture2D(tPrev, vUv).rgb * decay;
-        gl_FragColor = vec4(max(cur, prev), 1.0);
+        vec3 prev = texture2D(tPrev, vUv).rgb;
+        vec3 darkTrail = max(cur, prev * decay);
+        vec3 lightTrail = min(cur, prev + (1.0 - prev) * (1.0 - decay));
+        gl_FragColor = vec4(mix(darkTrail, lightTrail, lightMode), 1.0);
       }
     `,
     depthTest: false,
@@ -242,7 +265,9 @@ export function createVoidScene(canvas, callbacks = {}) {
         float r = texture2D(tDiffuse, vUv + off).r;
         float g = texture2D(tDiffuse, vUv).g;
         float b = texture2D(tDiffuse, vUv - off).b;
-        gl_FragColor = vec4(r, g, b, 1.0);
+        vec3 lin = vec3(r, g, b);
+        vec3 srgb = mix(lin * 12.92, 1.055 * pow(lin, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), lin));
+        gl_FragColor = vec4(srgb, 1.0);
       }
     `,
     depthTest: false,
@@ -258,7 +283,7 @@ export function createVoidScene(canvas, callbacks = {}) {
       magFilter: THREE.LinearFilter,
       depthBuffer: depth,
     });
-    target.texture.colorSpace = THREE.SRGBColorSpace;
+    target.texture.colorSpace = THREE.NoColorSpace;
     return target;
   }
 
@@ -331,7 +356,7 @@ export function createVoidScene(canvas, callbacks = {}) {
     transparent: true,
     opacity: 0.42,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: themeBlending,
   });
   const stars = new THREE.Points(starGeometry, starMaterial);
   scene.add(stars);
@@ -449,8 +474,12 @@ export function createVoidScene(canvas, callbacks = {}) {
     edges.forEach(([i, j], index) => {
       const a = nodes.get(ids[i]);
       const b = nodes.get(ids[j]);
-      const color = a.color.clone().lerp(b.color, 0.5).lerp(new THREE.Color(0xffffff), 0.18);
-      const baseOpacity = index < ids.length - 1 ? 0.46 : 0.3;
+      const color = a.color.clone().lerp(b.color, 0.5)
+        .lerp(new THREE.Color(theme === 'light' ? 0x16241c : 0xffffff), theme === 'light' ? 0.08 : 0.18);
+      const isPrimary = index < ids.length - 1;
+      const baseOpacity = theme === 'light'
+        ? (isPrimary ? 0.68 : 0.48)
+        : (isPrimary ? 0.46 : 0.3);
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([positions[i], positions[j]]),
         new THREE.LineBasicMaterial({
@@ -458,11 +487,11 @@ export function createVoidScene(canvas, callbacks = {}) {
           transparent: true,
           opacity: baseOpacity,
           depthWrite: false,
-          blending: THREE.AdditiveBlending,
+          blending: themeBlending,
         }),
       );
       connectionGroup.add(line);
-      connections.push({ a: ids[i], b: ids[j], line, baseOpacity });
+      connections.push({ a: ids[i], b: ids[j], line, baseOpacity, isPrimary });
 
       if (index % 2 === 0 && pulses.length < 12) {
         const pulse = new THREE.Mesh(
@@ -472,7 +501,7 @@ export function createVoidScene(canvas, callbacks = {}) {
             transparent: true,
             opacity: 0.9,
             depthWrite: false,
-            blending: THREE.AdditiveBlending,
+            blending: themeBlending,
           }),
         );
         connectionGroup.add(pulse);
@@ -519,7 +548,9 @@ export function createVoidScene(canvas, callbacks = {}) {
       );
 
       const colorHex = colors[index];
-      const color = new THREE.Color(colorHex);
+      const baseColor = new THREE.Color(colorHex);
+      const color = themeColorFor(baseColor, theme);
+      const displayHex = `#${color.getHexString()}`;
 
       const wire = new THREE.LineSegments(buildNodeGeometry(index, seed), new THREE.LineBasicMaterial({
         color,
@@ -534,8 +565,8 @@ export function createVoidScene(canvas, callbacks = {}) {
         new THREE.MeshBasicMaterial({
           color,
           transparent: true,
-          opacity: 0.55,
-          blending: THREE.AdditiveBlending,
+          opacity: theme === 'light' ? 0.78 : 0.55,
+          blending: themeBlending,
           depthWrite: false,
         }),
       );
@@ -544,7 +575,9 @@ export function createVoidScene(canvas, callbacks = {}) {
       const halos = [];
       const haloCount = (app.featured ? 2 : 1) + (seed % 2);
       for (let h = 0; h < haloCount; h += 1) {
-        const baseOpacity = h === 0 ? 0.34 : 0.16;
+        const baseOpacity = theme === 'light'
+          ? (h === 0 ? 0.55 : 0.32)
+          : (h === 0 ? 0.34 : 0.16);
         const halo = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(circlePoints(1.28 + h * 0.34 + rand() * 0.3, 48)),
           new THREE.LineBasicMaterial({ color, transparent: true, opacity: baseOpacity, depthWrite: false }),
@@ -555,11 +588,9 @@ export function createVoidScene(canvas, callbacks = {}) {
         halos.push(halo);
       }
 
-      const label = makeLabel(
-        app.name,
-        compactLabels && !app.featured ? '' : app.url.replace(/^https?:\/\//, ''),
-        colorHex,
-      );
+      const labelText = app.name;
+      const labelSubtitle = compactLabels && !app.featured ? '' : app.url.replace(/^https?:\/\//, '');
+      const label = makeLabel(labelText, labelSubtitle, displayHex, theme === 'light');
       label.position.set(0, 1.7 + (index % 3) * 0.42, 0);
       group.add(label);
 
@@ -572,9 +603,9 @@ export function createVoidScene(canvas, callbacks = {}) {
         new THREE.LineBasicMaterial({
           color,
           transparent: true,
-          opacity: 0.22,
+          opacity: theme === 'light' ? 0.38 : 0.22,
           depthWrite: false,
-          blending: THREE.AdditiveBlending,
+          blending: themeBlending,
         }),
       );
       tetherGroup.add(tether);
@@ -584,9 +615,9 @@ export function createVoidScene(canvas, callbacks = {}) {
         new THREE.LineBasicMaterial({
           color,
           transparent: true,
-          opacity: 0.3,
+          opacity: theme === 'light' ? 0.42 : 0.3,
           depthWrite: false,
-          blending: THREE.AdditiveBlending,
+          blending: themeBlending,
         }),
       );
       footprint.rotation.x = -Math.PI / 2;
@@ -606,8 +637,11 @@ export function createVoidScene(canvas, callbacks = {}) {
         core,
         halos,
         label,
+        labelText,
+        labelSubtitle,
         tether,
         footprint,
+        baseColor,
         color,
         opacity: 1,
         labelOpacity: 0.78,
@@ -628,9 +662,10 @@ export function createVoidScene(canvas, callbacks = {}) {
     for (const [id, node] of nodes) {
       const matched = matchedIds.has(id);
       const isActive = id === hoveredId || id === selectedId;
-      node.targetOpacity = !matched ? 0.09 : isActive ? 1 : 0.92;
-      node.targetLabel = !matched ? 0.04 : isActive ? 1
-        : (node.compactLabels ? (node.featured ? 0.9 : 0.32) : (node.featured ? 0.95 : 0.76));
+      const isLight = theme === 'light';
+      node.targetOpacity = !matched ? (isLight ? 0.12 : 0.09) : isActive ? 1 : (isLight ? 1 : 0.92);
+      node.targetLabel = !matched ? (isLight ? 0.06 : 0.04) : isActive ? 1
+        : (isLight ? (node.compactLabels ? 0.78 : 0.96) : (node.compactLabels ? (node.featured ? 0.9 : 0.32) : (node.featured ? 0.95 : 0.76)));
       node.targetScale = isActive ? 1.32 : (matched ? node.baseScale : 0.75);
     }
   }
@@ -674,13 +709,70 @@ export function createVoidScene(canvas, callbacks = {}) {
 
   function setTheme(next) {
     theme = next;
+    const isLight = next === 'light';
+    themeBlending = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
     const color = THEME_COLORS[next] || THEME_COLORS.green;
-    renderer.setClearColor(next === 'amber' ? 0x0a0703 : next === 'cyan' ? 0x03080b : 0x040806, 1);
-    scene.fog.color.setHex(next === 'amber' ? 0x0a0703 : next === 'cyan' ? 0x03080b : 0x040806);
+    const bg = THEME_BG[next] ?? THEME_BG.green;
+    renderer.setClearColor(bg, 1);
+    scene.fog.color.setHex(bg);
+    scene.fog.density = isLight ? 0.011 : 0.019;
     gridMaterial.color.setHex(color);
+    gridMaterial.opacity = isLight ? 0.22 : 0.2;
     starMaterial.color.setHex(color);
-    ringGroup.children.forEach((ring) => ring.material.color.setHex(color));
-    // Node colours stay unique per app across theme changes.
+    starMaterial.opacity = isLight ? 0.3 : 0.42;
+    starMaterial.blending = themeBlending;
+    starMaterial.needsUpdate = true;
+    ringGroup.children.forEach((ring) => {
+      ring.material.color.setHex(color);
+      ring.material.opacity = isLight ? 0.16 : 0.13;
+    });
+    trailMaterial.uniforms.lightMode.value = isLight ? 1 : 0;
+
+    // Ink blending on paper keeps lines crisp; additive glow only works on dark displays.
+    for (const node of nodes.values()) {
+      const col = themeColorFor(node.baseColor, next);
+      const hex = `#${col.getHexString()}`;
+      node.color.copy(col);
+      const mats = [node.wire.material, node.core.material, node.tether.material, node.footprint.material,
+        ...node.halos.map((h) => h.material)];
+      for (const mat of mats) {
+        mat.color.copy(col);
+        mat.blending = themeBlending;
+        mat.needsUpdate = true;
+      }
+      if (isLight) {
+        node.core.material.opacity = 0.78;
+        node.halos.forEach((halo, i) => { halo.userData.baseOpacity = i === 0 ? 0.55 : 0.32; });
+      } else {
+        node.core.material.opacity = 0.55;
+        node.halos.forEach((halo, i) => { halo.userData.baseOpacity = i === 0 ? 0.34 : 0.16; });
+      }
+
+      const oldLabel = node.label;
+      const nextLabel = makeLabel(node.labelText, node.labelSubtitle, hex, isLight);
+      nextLabel.position.copy(oldLabel.position);
+      node.group.remove(oldLabel);
+      oldLabel.material.map.dispose();
+      oldLabel.material.dispose();
+      node.group.add(nextLabel);
+      node.label = nextLabel;
+    }
+    for (const conn of connections) {
+      const col = nodes.get(conn.a).color.clone().lerp(nodes.get(conn.b).color, 0.5);
+      col.lerp(new THREE.Color(isLight ? 0x16241c : 0xffffff), isLight ? 0.08 : 0.18);
+      conn.line.material.color.copy(col);
+      conn.line.material.blending = themeBlending;
+      conn.line.material.needsUpdate = true;
+      conn.baseOpacity = isLight
+        ? (conn.isPrimary ? 0.68 : 0.48)
+        : (conn.isPrimary ? 0.46 : 0.3);
+    }
+    for (const pulse of pulses) {
+      pulse.mesh.material.color.copy(nodes.get(pulse.a).color).lerp(nodes.get(pulse.b).color, 0.5);
+      pulse.mesh.material.blending = themeBlending;
+      pulse.mesh.material.needsUpdate = true;
+    }
+    updateTargets();
   }
 
   function raycast(clientX, clientY) {
@@ -747,6 +839,7 @@ export function createVoidScene(canvas, callbacks = {}) {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    sizePostTargets();
   });
 
   function animate() {
@@ -778,8 +871,9 @@ export function createVoidScene(canvas, callbacks = {}) {
       root.rotation.y += dt * 0.028;
       stars.rotation.y -= dt * 0.006;
     }
+    if (hoveredId) callbacks.onReticleMove?.(hoveredId, nodeScreenPos(hoveredId));
 
-    for (const node of nodes.values()) {
+    for (const [id, node] of nodes) {
       const lerp = 1 - Math.exp(-dt * 7);
       node.opacity += ((node.targetOpacity ?? 1) - node.opacity) * lerp;
       node.labelOpacity += ((node.targetLabel ?? 0.6) - node.labelOpacity) * lerp;
@@ -790,6 +884,13 @@ export function createVoidScene(canvas, callbacks = {}) {
       node.wire.material.opacity = node.opacity;
       node.core.material.opacity = node.opacity * 0.55;
       node.label.material.opacity = node.labelOpacity;
+      const isActive = id === hoveredId || id === selectedId;
+      const light = theme === 'light';
+      node.tether.material.opacity = node.opacity * (isActive ? (light ? 0.72 : 0.55) : (light ? 0.38 : 0.2));
+      node.footprint.material.opacity = node.opacity * (isActive ? (light ? 0.78 : 0.62) : (light ? 0.42 : 0.28));
+      node.footprint.scale.setScalar(
+        (reducedMotion ? 1 : 1 + Math.sin(elapsed * 2.2 + node.phase) * 0.12) * (isActive ? 1.3 : 1),
+      );
       node.halos.forEach((halo, i) => {
         halo.material.opacity = node.opacity * halo.userData.baseOpacity;
         if (!reducedMotion) halo.rotation.z -= dt * node.spin * (i % 2 ? -0.55 : 0.6);
@@ -808,7 +909,7 @@ export function createVoidScene(canvas, callbacks = {}) {
       const strength = Math.min(na.opacity, nb.opacity);
       const active = conn.a === hoveredId || conn.b === hoveredId
         || conn.a === selectedId || conn.b === selectedId;
-      conn.line.material.opacity = (active ? 0.85 : conn.baseOpacity) * strength;
+      conn.line.material.opacity = (active ? (theme === 'light' ? 0.95 : 0.85) : conn.baseOpacity) * strength;
     }
     if (!reducedMotion) {
       for (const pulse of pulses) {
@@ -821,7 +922,29 @@ export function createVoidScene(canvas, callbacks = {}) {
       }
     }
 
-    renderer.render(scene, camera);
+    if (postEnabled) {
+      renderer.setRenderTarget(rtScene);
+      renderer.clear();
+      renderer.render(scene, camera);
+
+      trailMaterial.uniforms.tCurrent.value = rtScene.texture;
+      trailMaterial.uniforms.tPrev.value = rtFeedbackA.texture;
+      postQuad.material = trailMaterial;
+      renderer.setRenderTarget(rtFeedbackB);
+      renderer.render(postScene, postCamera);
+
+      displayMaterial.uniforms.tDiffuse.value = rtFeedbackB.texture;
+      postQuad.material = displayMaterial;
+      renderer.setRenderTarget(null);
+      renderer.render(postScene, postCamera);
+
+      const swap = rtFeedbackA;
+      rtFeedbackA = rtFeedbackB;
+      rtFeedbackB = swap;
+    } else {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+    }
   }
 
   animate();
