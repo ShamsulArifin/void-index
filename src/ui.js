@@ -1,6 +1,57 @@
 const $ = (id) => document.getElementById(id);
 
 let toastTimer = null;
+let idleTimer = null;
+
+function buildRadarFrames() {
+  const W = 27;
+  const H = 11;
+  const cx = 13;
+  const cy = 5;
+  const blips = [[0.7, 3.4], [2.6, 4.2], [4.7, 2.6]];
+  const wave = '~·-^~·-^~·-^~·-^~·-^~·-^';
+  const frames = [];
+  for (let step = 0; step < 16; step += 1) {
+    const angle = (step / 16) * Math.PI * 2;
+    const grid = Array.from({ length: H }, () => Array(W).fill(' '));
+    for (let a = 0; a < 72; a += 1) {
+      const t = (a / 72) * Math.PI * 2;
+      grid[Math.round(cy + Math.sin(t) * 5)][Math.round(cx + Math.cos(t) * 11)] = '·';
+    }
+    for (let r = 1; r <= 5; r += 1) {
+      const x = Math.round(cx + Math.cos(angle) * r * 2.2);
+      const y = Math.round(cy + Math.sin(angle) * r);
+      grid[y][x] = r === 5 ? '*' : (r % 2 ? ':' : '·');
+    }
+    for (const [ba, dist] of blips) {
+      const bx = Math.round(cx + Math.cos(ba) * dist * 2.2);
+      const by = Math.round(cy + Math.sin(ba) * dist);
+      const diff = Math.abs(((angle - ba + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+      grid[by][bx] = diff < 0.42 ? '@' : 'o';
+    }
+    grid[cy][cx] = '◈';
+    const shifted = wave.slice(step % wave.length) + wave.slice(0, step % wave.length);
+    frames.push(`${grid.map((row) => row.join('')).join('\n')}\n   ${shifted.slice(0, 23)}`);
+  }
+  return frames;
+}
+
+const RADAR_FRAMES = buildRadarFrames();
+
+function stopIdleAnimation() {
+  if (idleTimer) clearInterval(idleTimer);
+  idleTimer = null;
+}
+
+function startIdleAnimation(target) {
+  stopIdleAnimation();
+  let frame = 0;
+  target.textContent = RADAR_FRAMES[0];
+  idleTimer = setInterval(() => {
+    frame = (frame + 1) % RADAR_FRAMES.length;
+    target.textContent = RADAR_FRAMES[frame];
+  }, 110);
+}
 
 export function toast(message) {
   const el = $('toast');
@@ -100,28 +151,23 @@ export function renderStatus(catalog, state) {
 export function renderDetail(app, state, handlers) {
   const el = $('detail');
   el.innerHTML = '';
-  $('right-title').textContent = app ? '┌─ NODE READOUT' : '┌─ SYSTEM // IDLE';
-  $('right-meta').textContent = app ? app.source.toUpperCase() : 'STANDBY';
+  stopIdleAnimation();
+  $('right-title').textContent = app ? '┌─ NODE READOUT' : '┌─ SYSTEM // SCANNING';
+  $('right-meta').textContent = app ? app.source.toUpperCase() : 'LIVE';
 
   if (!app) {
     const empty = document.createElement('div');
     empty.className = 'detail-empty';
     const pre = document.createElement('pre');
-    pre.className = 'ascii-frame';
-    pre.textContent = [
-      '      .-^-.',
-      '     /     \\',
-      '    |  (o)  |',
-      '     \\     /',
-      '      `-v-\'',
-      '   ~  ~  ~  ~',
-    ].join('\n');
+    pre.className = 'ascii-frame ascii-live';
+    empty.appendChild(pre);
     const p = document.createElement('div');
-    p.textContent = 'SELECT A NODE IN THE VOID OR TYPE `ls` TO BROWSE THE INDEX.';
+    p.textContent = '> SCANNING VOID ... SELECT A NODE OR TYPE `ls`';
     const p2 = document.createElement('div');
-    p2.textContent = 'TIP: DRAG TO ORBIT · SCROLL TO ZOOM · `help` FOR COMMANDS';
-    empty.append(pre, p, p2);
+    p2.textContent = 'DRAG: ORBIT · SCROLL: ZOOM · CLICK: FOCUS · `help`: COMMANDS';
+    empty.append(p, p2);
     el.appendChild(empty);
+    startIdleAnimation(pre);
     return;
   }
 

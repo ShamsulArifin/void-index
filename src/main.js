@@ -393,10 +393,8 @@ function executeCommand(raw) {
 const selectedApp = () => state.apps.find((a) => a.id === state.selectedId) || null;
 
 function updateSceneWidth(stateNow) {
-  const leftW = stateNow.leftCollapsed ? 42 : Math.min(390, window.innerWidth * 0.42);
-  const rightW = stateNow.rightCollapsed ? 42 : Math.min(340, window.innerWidth * 0.36);
-  const fraction = Math.max(0.2, (window.innerWidth - leftW - rightW) / window.innerWidth);
-  scene?.setAvailableWidth(fraction);
+  const expanded = !stateNow.leftCollapsed || !stateNow.rightCollapsed;
+  scene?.setAvailableWidth(expanded ? 0.2 : 1.0);
 }
 
 function renderAll(stateNow, changed) {
@@ -415,8 +413,8 @@ function renderAll(stateNow, changed) {
 
   $('terminal-panel').classList.toggle('collapsed', stateNow.leftCollapsed);
   $('readout-panel').classList.toggle('collapsed', stateNow.rightCollapsed);
-  $('collapse-left').textContent = stateNow.leftCollapsed ? '[ › ]' : '[ ‹ ]';
-  $('collapse-right').textContent = stateNow.rightCollapsed ? '[ ‹ ]' : '[ › ]';
+  $('collapse-left').innerHTML = stateNow.leftCollapsed ? '<span class="blink-glyph">[ ▲ ]</span>' : '[ ▼ ]';
+  $('collapse-right').innerHTML = stateNow.rightCollapsed ? '<span class="blink-glyph">[ ▲ ]</span>' : '[ ▼ ]';
   $('collapse-left').title = stateNow.leftCollapsed ? 'Expand terminal (Ctrl+1)' : 'Collapse terminal (Ctrl+1)';
   $('collapse-right').title = stateNow.rightCollapsed ? 'Expand readout (Ctrl+2)' : 'Collapse readout (Ctrl+2)';
   $('btn-panels').classList.toggle('active', stateNow.leftCollapsed && stateNow.rightCollapsed);
@@ -487,8 +485,20 @@ const adminHandlers = {
 };
 
 // Top bar & global keys
-$('collapse-left').addEventListener('click', () => set({ leftCollapsed: !state.leftCollapsed }));
-$('collapse-right').addEventListener('click', () => set({ rightCollapsed: !state.rightCollapsed }));
+$('collapse-left').addEventListener('click', (event) => {
+  event.stopPropagation();
+  set({ leftCollapsed: !state.leftCollapsed });
+});
+$('collapse-right').addEventListener('click', (event) => {
+  event.stopPropagation();
+  set({ rightCollapsed: !state.rightCollapsed });
+});
+$('terminal-panel').querySelector('.panel-head').addEventListener('click', () => {
+  if (state.leftCollapsed) set({ leftCollapsed: false });
+});
+$('readout-panel').querySelector('.panel-head').addEventListener('click', () => {
+  if (state.rightCollapsed) set({ rightCollapsed: false });
+});
 $('btn-panels').addEventListener('click', () => {
   const collapse = !state.leftCollapsed || !state.rightCollapsed;
   set({ leftCollapsed: collapse, rightCollapsed: collapse });

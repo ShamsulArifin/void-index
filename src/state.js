@@ -13,8 +13,8 @@ export const state = {
   admin: Boolean(getPasscode()),
   adminMode: 'view',
   webgl: true,
-  leftCollapsed: false,
-  rightCollapsed: false,
+  leftCollapsed: true,
+  rightCollapsed: true,
   catalogMeta: {},
   history: [],
 };

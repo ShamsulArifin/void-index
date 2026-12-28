@@ -146,6 +146,23 @@ function buildNodeGeometry(variant, seed) {
   return mergeLineGeometries(parts);
 }
 
+function buildPortfolioGeometry() {
+  const parts = [
+    lineGeometryFromSolid(new THREE.IcosahedronGeometry(0.58, 0)),
+    lineGeometryFromSolid(new THREE.TorusGeometry(1.02, 0.025, 3, 32), 0.35, 0),
+    lineGeometryFromSolid(new THREE.TorusGeometry(1.18, 0.025, 3, 32), 1.2, 0.6),
+    lineGeometryFromSolid(new THREE.TorusGeometry(0.88, 0.025, 3, 32), 0.8, 1.5),
+  ];
+  // Four small orbiting satellites
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * Math.PI * 2;
+    const sat = new THREE.TetrahedronGeometry(0.14, 0);
+    sat.translate(Math.cos(a) * 1.18, Math.sin(a * 2) * 0.42, Math.sin(a) * 1.18);
+    parts.push(lineGeometryFromSolid(sat));
+  }
+  return mergeLineGeometries(parts);
+}
+
 function themeColorFor(baseColor, theme) {
   if (theme !== 'light') return baseColor.clone();
   const hsl = { h: 0, s: 0, l: 0 };
@@ -310,8 +327,7 @@ export function createVoidScene(canvas, callbacks = {}) {
   scene.add(root);
   const connectionGroup = new THREE.Group();
   root.add(connectionGroup);
-  const tetherGroup = new THREE.Group();
-  root.add(tetherGroup);
+
 
   // Wireframe floor grid
   const gridMaterial = new THREE.LineBasicMaterial({
@@ -364,6 +380,8 @@ export function createVoidScene(canvas, callbacks = {}) {
   const nodes = new Map();
   const connections = [];
   const pulses = [];
+  let orbitRings = [];
+  let hasHub = false;
   const hitMeshes = [];
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -433,50 +451,63 @@ export function createVoidScene(canvas, callbacks = {}) {
     const edgeKeys = new Set();
     const edges = [];
     const dist = (i, j) => positions[i].distanceTo(positions[j]);
-    const addEdge = (i, j) => {
+    const addEdge = (i, j, primary = false) => {
       if (i === j) return;
       const key = i < j ? `${i}:${j}` : `${j}:${i}`;
       if (edgeKeys.has(key)) return;
       edgeKeys.add(key);
-      edges.push([i, j]);
+      edges.push([i, j, primary]);
     };
 
-    // Minimum spanning tree: guarantees every node belongs to one connected network.
-    const inTree = new Set([0]);
-    while (inTree.size < ids.length) {
-      let best = null;
-      for (const i of inTree) {
-        for (let j = 0; j < ids.length; j += 1) {
-          if (inTree.has(j)) continue;
-          const d = dist(i, j);
-          if (!best || d < best.d) best = { i, j, d };
+    const hubIdx = hasHub ? ids.indexOf('void-index') : -1;
+    if (hubIdx >= 0) {
+      // Star topology: every satellite links directly to the central hub.
+      for (let i = 0; i < ids.length; i += 1) {
+        if (i !== hubIdx) addEdge(hubIdx, i, true);
+      }
+      // A few outer ring links for mesh depth.
+      const others = ids.map((_, i) => i).filter((i) => i !== hubIdx);
+      const extra = Math.max(1, Math.floor(others.length / 3));
+      for (let k = 0; k < extra; k += 1) {
+        addEdge(others[(k * 3) % others.length], others[(k * 3 + 1) % others.length], false);
+      }
+    } else {
+      // Minimum spanning tree: guarantees every node belongs to one connected network.
+      const inTree = new Set([0]);
+      while (inTree.size < ids.length) {
+        let best = null;
+        for (const i of inTree) {
+          for (let j = 0; j < ids.length; j += 1) {
+            if (inTree.has(j)) continue;
+            const d = dist(i, j);
+            if (!best || d < best.d) best = { i, j, d };
+          }
+        }
+        if (!best) break;
+        addEdge(best.i, best.j, inTree.size === ids.length - 1);
+        inTree.add(best.j);
+      }
+
+      // Nearest-neighbour cross links give the network a mesh-like topology.
+      const maxEdges = Math.min(ids.length * 2, 48);
+      for (let i = 0; i < ids.length && edges.length < maxEdges; i += 1) {
+        const nearest = positions
+          .map((_, j) => ({ j, d: dist(i, j) }))
+          .filter((x) => x.j !== i)
+          .sort((a, b) => a.d - b.d)
+          .slice(0, 2);
+        for (const n of nearest) {
+          if (edges.length >= maxEdges) break;
+          addEdge(i, n.j, false);
         }
       }
-      if (!best) break;
-      addEdge(best.i, best.j);
-      inTree.add(best.j);
     }
 
-    // Nearest-neighbour cross links give the network a mesh-like topology.
-    const maxEdges = Math.min(ids.length * 2, 48);
-    for (let i = 0; i < ids.length && edges.length < maxEdges; i += 1) {
-      const nearest = positions
-        .map((_, j) => ({ j, d: dist(i, j) }))
-        .filter((x) => x.j !== i)
-        .sort((a, b) => a.d - b.d)
-        .slice(0, 2);
-      for (const n of nearest) {
-        if (edges.length >= maxEdges) break;
-        addEdge(i, n.j);
-      }
-    }
-
-    edges.forEach(([i, j], index) => {
+    edges.forEach(([i, j, isPrimary], index) => {
       const a = nodes.get(ids[i]);
       const b = nodes.get(ids[j]);
       const color = a.color.clone().lerp(b.color, 0.5)
         .lerp(new THREE.Color(theme === 'light' ? 0x16241c : 0xffffff), theme === 'light' ? 0.08 : 0.18);
-      const isPrimary = index < ids.length - 1;
       const baseOpacity = theme === 'light'
         ? (isPrimary ? 0.68 : 0.48)
         : (isPrimary ? 0.46 : 0.3);
@@ -490,6 +521,7 @@ export function createVoidScene(canvas, callbacks = {}) {
           blending: themeBlending,
         }),
       );
+      line.frustumCulled = false;
       connectionGroup.add(line);
       connections.push({ a: ids[i], b: ids[j], line, baseOpacity, isPrimary });
 
@@ -512,15 +544,21 @@ export function createVoidScene(canvas, callbacks = {}) {
 
   function setApps(apps) {
     clearConnections();
-    while (tetherGroup.children.length) {
-      const obj = tetherGroup.children.pop();
-      obj.geometry?.dispose();
-      obj.material?.dispose();
-    }
+    for (const ring of orbitRings) root.remove(ring);
+    orbitRings = [];
     for (const node of nodes.values()) disposeNode(node);
     nodes.clear();
     hitMeshes.length = 0;
     matchedIds = new Set(apps.map((a) => a.id));
+
+    hasHub = apps.some((a) => a.id === 'void-index');
+    const ringCount = hasHub ? Math.max(1, Math.min(3, Math.ceil((apps.length - 1) / 4))) : 0;
+    for (let k = 0; k < ringCount; k += 1) {
+      const ring = new THREE.Group();
+      ring.userData.speed = (k % 2 ? -1 : 1) * (0.048 + k * 0.018);
+      root.add(ring);
+      orbitRings.push(ring);
+    }
 
     baseRadius = Math.max(35, 35 * Math.sqrt(apps.length / 8));
     updateDefaultRadius(true);
@@ -538,21 +576,40 @@ export function createVoidScene(canvas, callbacks = {}) {
     apps.forEach((app, index) => {
       const seed = hashString(app.id);
       const rand = mulberry32(seed);
+      const isHub = hasHub && app.id === 'void-index';
+      const hubIndex = hasHub ? apps.findIndex((a) => a.id === 'void-index') : -1;
+      const orbitIndex = hasHub && !isHub ? (index < hubIndex ? index : index - 1) : -1;
+      const ringIndex = orbitIndex >= 0 ? (orbitIndex % ringCount) : -1;
       const group = new THREE.Group();
-      const angle = index * 2.39996323;
-      const distance = apps.length <= 1 ? 0 : 3.2 + Math.sqrt(index + 1) * 1.95;
-      group.position.set(
-        Math.cos(angle) * distance,
-        Math.sin(index * 1.7) * 2.1 + (index % 3) * 0.55 - 0.8,
-        Math.sin(angle) * distance,
-      );
+
+      if (isHub) {
+        group.position.set(0, 0.5, 0);
+      } else if (ringIndex >= 0) {
+        const band = Math.floor(orbitIndex / ringCount);
+        const radius = 5.2 + band * 2.8 + ringIndex * 0.55;
+        const angle = orbitIndex * 2.39996323 + ringIndex * 0.7;
+        group.position.set(
+          Math.cos(angle) * radius,
+          Math.sin(orbitIndex * 1.7) * 1.7 + (ringIndex - 1) * 0.55,
+          Math.sin(angle) * radius,
+        );
+      } else {
+        const angle = index * 2.39996323;
+        const distance = apps.length <= 1 ? 0 : 3.2 + Math.sqrt(index + 1) * 1.95;
+        group.position.set(
+          Math.cos(angle) * distance,
+          Math.sin(index * 1.7) * 2.1 + (index % 3) * 0.55 - 0.8,
+          Math.sin(angle) * distance,
+        );
+      }
 
       const colorHex = colors[index];
       const baseColor = new THREE.Color(colorHex);
       const color = themeColorFor(baseColor, theme);
       const displayHex = `#${color.getHexString()}`;
 
-      const wire = new THREE.LineSegments(buildNodeGeometry(index, seed), new THREE.LineBasicMaterial({
+      const wireGeo = app.id === 'portfolio' ? buildPortfolioGeometry() : buildNodeGeometry(index, seed);
+      const wire = new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({
         color,
         transparent: true,
         opacity: 0.92,
@@ -573,13 +630,16 @@ export function createVoidScene(canvas, callbacks = {}) {
       group.add(core);
 
       const halos = [];
-      const haloCount = (app.featured ? 2 : 1) + (seed % 2);
+      const haloCount = isHub ? 4 : (app.featured ? 2 : 1) + (seed % 2);
       for (let h = 0; h < haloCount; h += 1) {
         const baseOpacity = theme === 'light'
           ? (h === 0 ? 0.55 : 0.32)
           : (h === 0 ? 0.34 : 0.16);
         const halo = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(circlePoints(1.28 + h * 0.34 + rand() * 0.3, 48)),
+          new THREE.BufferGeometry().setFromPoints(circlePoints(
+            isHub ? 1.35 + h * 0.42 : 1.28 + h * 0.34 + rand() * 0.3,
+            48,
+          )),
           new THREE.LineBasicMaterial({ color, transparent: true, opacity: baseOpacity, depthWrite: false }),
         );
         halo.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
@@ -591,45 +651,16 @@ export function createVoidScene(canvas, callbacks = {}) {
       const labelText = app.name;
       const labelSubtitle = compactLabels && !app.featured ? '' : app.url.replace(/^https?:\/\//, '');
       const label = makeLabel(labelText, labelSubtitle, displayHex, theme === 'light');
-      label.position.set(0, 1.7 + (index % 3) * 0.42, 0);
+      label.position.set(0, isHub ? 1.75 : 1.65 + (index % 4) * 0.48, 0);
+      if (isHub) label.scale.set(2.5, 0.55, 1);
       group.add(label);
-
-      const floorY = -7;
-      const tether = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([
-          group.position.clone(),
-          new THREE.Vector3(group.position.x, floorY, group.position.z),
-        ]),
-        new THREE.LineBasicMaterial({
-          color,
-          transparent: true,
-          opacity: theme === 'light' ? 0.38 : 0.22,
-          depthWrite: false,
-          blending: themeBlending,
-        }),
-      );
-      tetherGroup.add(tether);
-
-      const footprint = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(circlePoints(0.62 + rand() * 0.28, 32)),
-        new THREE.LineBasicMaterial({
-          color,
-          transparent: true,
-          opacity: theme === 'light' ? 0.42 : 0.3,
-          depthWrite: false,
-          blending: themeBlending,
-        }),
-      );
-      footprint.rotation.x = -Math.PI / 2;
-      footprint.position.set(group.position.x, floorY + 0.02, group.position.z);
-      tetherGroup.add(footprint);
 
       const hit = new THREE.Mesh(sphereGeo, hitMaterial);
       hit.userData.appId = app.id;
       group.add(hit);
       hitMeshes.push(hit);
 
-      root.add(group);
+      (ringIndex >= 0 ? orbitRings[ringIndex] : root).add(group);
       nodes.set(app.id, {
         app,
         group,
@@ -639,8 +670,6 @@ export function createVoidScene(canvas, callbacks = {}) {
         label,
         labelText,
         labelSubtitle,
-        tether,
-        footprint,
         baseColor,
         color,
         opacity: 1,
@@ -648,7 +677,8 @@ export function createVoidScene(canvas, callbacks = {}) {
         spin: 0.1 + rand() * 0.18,
         spinX: (rand() - 0.5) * 0.14,
         phase: rand() * Math.PI * 2,
-        baseScale: 0.9 + rand() * 0.22,
+        baseScale: isHub ? 2.05 : 0.9 + rand() * 0.22,
+        isHub,
         featured: Boolean(app.featured),
         compactLabels,
       });
@@ -666,7 +696,9 @@ export function createVoidScene(canvas, callbacks = {}) {
       node.targetOpacity = !matched ? (isLight ? 0.12 : 0.09) : isActive ? 1 : (isLight ? 1 : 0.92);
       node.targetLabel = !matched ? (isLight ? 0.06 : 0.04) : isActive ? 1
         : (isLight ? (node.compactLabels ? 0.78 : 0.96) : (node.compactLabels ? (node.featured ? 0.9 : 0.32) : (node.featured ? 0.95 : 0.76)));
-      node.targetScale = isActive ? 1.32 : (matched ? node.baseScale : 0.75);
+      node.targetScale = isActive
+        ? node.baseScale * 1.16
+        : (matched ? node.baseScale : node.baseScale * 0.78);
     }
   }
 
@@ -733,8 +765,7 @@ export function createVoidScene(canvas, callbacks = {}) {
       const col = themeColorFor(node.baseColor, next);
       const hex = `#${col.getHexString()}`;
       node.color.copy(col);
-      const mats = [node.wire.material, node.core.material, node.tether.material, node.footprint.material,
-        ...node.halos.map((h) => h.material)];
+      const mats = [node.wire.material, node.core.material, ...node.halos.map((h) => h.material)];
       for (const mat of mats) {
         mat.color.copy(col);
         mat.blending = themeBlending;
@@ -751,6 +782,7 @@ export function createVoidScene(canvas, callbacks = {}) {
       const oldLabel = node.label;
       const nextLabel = makeLabel(node.labelText, node.labelSubtitle, hex, isLight);
       nextLabel.position.copy(oldLabel.position);
+      nextLabel.scale.copy(oldLabel.scale);
       node.group.remove(oldLabel);
       oldLabel.material.map.dispose();
       oldLabel.material.dispose();
@@ -842,6 +874,13 @@ export function createVoidScene(canvas, callbacks = {}) {
     sizePostTargets();
   });
 
+  const tmpA = new THREE.Vector3();
+  const tmpB = new THREE.Vector3();
+  function nodeRootPos(node, out) {
+    node.group.getWorldPosition(out);
+    return root.worldToLocal(out);
+  }
+
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
@@ -868,9 +907,11 @@ export function createVoidScene(canvas, callbacks = {}) {
     camera.lookAt(cameraTarget);
 
     if (!reducedMotion) {
-      root.rotation.y += dt * 0.028;
+      root.rotation.y += dt * (hasHub ? 0.008 : 0.028);
       stars.rotation.y -= dt * 0.006;
+      for (const ring of orbitRings) ring.rotation.y += dt * ring.userData.speed;
     }
+    root.updateMatrixWorld(true);
     if (hoveredId) callbacks.onReticleMove?.(hoveredId, nodeScreenPos(hoveredId));
 
     for (const [id, node] of nodes) {
@@ -884,13 +925,6 @@ export function createVoidScene(canvas, callbacks = {}) {
       node.wire.material.opacity = node.opacity;
       node.core.material.opacity = node.opacity * 0.55;
       node.label.material.opacity = node.labelOpacity;
-      const isActive = id === hoveredId || id === selectedId;
-      const light = theme === 'light';
-      node.tether.material.opacity = node.opacity * (isActive ? (light ? 0.72 : 0.55) : (light ? 0.38 : 0.2));
-      node.footprint.material.opacity = node.opacity * (isActive ? (light ? 0.78 : 0.62) : (light ? 0.42 : 0.28));
-      node.footprint.scale.setScalar(
-        (reducedMotion ? 1 : 1 + Math.sin(elapsed * 2.2 + node.phase) * 0.12) * (isActive ? 1.3 : 1),
-      );
       node.halos.forEach((halo, i) => {
         halo.material.opacity = node.opacity * halo.userData.baseOpacity;
         if (!reducedMotion) halo.rotation.z -= dt * node.spin * (i % 2 ? -0.55 : 0.6);
@@ -910,6 +944,14 @@ export function createVoidScene(canvas, callbacks = {}) {
       const active = conn.a === hoveredId || conn.b === hoveredId
         || conn.a === selectedId || conn.b === selectedId;
       conn.line.material.opacity = (active ? (theme === 'light' ? 0.95 : 0.85) : conn.baseOpacity) * strength;
+      if (hasHub) {
+        const pa = nodeRootPos(na, tmpA);
+        const pb = nodeRootPos(nb, tmpB);
+        const attr = conn.line.geometry.attributes.position;
+        attr.setXYZ(0, pa.x, pa.y, pa.z);
+        attr.setXYZ(1, pb.x, pb.y, pb.z);
+        attr.needsUpdate = true;
+      }
     }
     if (!reducedMotion) {
       for (const pulse of pulses) {
@@ -917,7 +959,9 @@ export function createVoidScene(canvas, callbacks = {}) {
         const nb = nodes.get(pulse.b);
         if (!na || !nb) continue;
         pulse.t = (pulse.t + dt * pulse.speed) % 1;
-        pulse.mesh.position.lerpVectors(na.group.position, nb.group.position, pulse.t);
+        const pa = hasHub ? nodeRootPos(na, tmpA) : na.group.position;
+        const pb = hasHub ? nodeRootPos(nb, tmpB) : nb.group.position;
+        pulse.mesh.position.lerpVectors(pa, pb, pulse.t);
         pulse.mesh.material.opacity = 0.9 * Math.min(na.opacity, nb.opacity);
       }
     }
