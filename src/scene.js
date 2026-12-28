@@ -329,20 +329,44 @@ export function createVoidScene(canvas, callbacks = {}) {
   root.add(connectionGroup);
 
 
-  // Pulsing three-layer wireframe grid floor
+  // Animated 3D wave grid floor (stacked undulating wireframe layers)
+  function createWaveGridGeometry(size, segs) {
+    const step = size / segs;
+    const half = size / 2;
+    const positions = [];
+    for (let i = 0; i <= segs; i += 1) {
+      const c = -half + i * step;
+      for (let j = 0; j < segs; j += 1) {
+        const p = -half + j * step;
+        positions.push(p, 0, c, p + step, 0, c);
+        positions.push(c, 0, p, c, 0, p + step);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    return geo;
+  }
+
   const gridLayers = [0, 1, 2].map((i) => {
-    const baseOpacity = [0.2, 0.1, 0.06][i];
+    const geo = createWaveGridGeometry(160, 36);
     const mat = new THREE.LineBasicMaterial({
       color: THEME_COLORS.green,
       transparent: true,
-      opacity: baseOpacity,
+      opacity: [0.24, 0.13, 0.07][i],
       depthWrite: false,
     });
-    const g = new THREE.GridHelper(200, [50, 25, 10][i], THEME_COLORS.green, THEME_COLORS.green);
-    g.position.y = -7 + i * 0.015;
-    g.material = mat;
-    scene.add(g);
-    return { grid: g, baseOpacity, phase: i * 2.1 };
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.position.y = -7 + i * 0.09;
+    lines.frustumCulled = false;
+    scene.add(lines);
+    return {
+      lines,
+      geo,
+      baseOpacity: [0.24, 0.13, 0.07][i],
+      amp: [0.55, 0.34, 0.18][i],
+      phase: i * 1.8,
+      offsetY: -7 + i * 0.09,
+    };
   });
 
   // Star / data dust field
@@ -742,8 +766,8 @@ export function createVoidScene(canvas, callbacks = {}) {
     scene.fog.color.setHex(bg);
     scene.fog.density = isLight ? 0.011 : 0.019;
     gridLayers.forEach((layer, i) => {
-      layer.baseOpacity = (isLight ? [0.22, 0.11, 0.07] : [0.2, 0.1, 0.06])[i];
-      layer.grid.material.color.setHex(color);
+      layer.baseOpacity = (isLight ? [0.26, 0.14, 0.08] : [0.24, 0.13, 0.07])[i];
+      layer.lines.material.color.setHex(color);
     });
     starMaterial.color.setHex(color);
     starMaterial.opacity = isLight ? 0.3 : 0.42;
@@ -923,10 +947,18 @@ export function createVoidScene(canvas, callbacks = {}) {
       stars.rotation.y -= dt * 0.006;
       for (const ring of orbitRings) ring.rotation.y += dt * ring.userData.speed;
     }
-    gridLayers.forEach((layer, i) => {
-      layer.grid.material.opacity = layer.baseOpacity * (0.65 + 0.35 * Math.sin(elapsed * 1.5 + layer.phase));
-      layer.grid.position.y = -7 + i * 0.015 + (reducedMotion ? 0 : Math.sin(elapsed * 0.7 + layer.phase) * 0.04);
-    });
+    for (const layer of gridLayers) {
+      const attr = layer.geo.attributes.position;
+      const arr = attr.array;
+      const t = reducedMotion ? 0 : elapsed;
+      for (let i = 0; i < arr.length; i += 3) {
+        const dist = Math.hypot(arr[i], arr[i + 2]);
+        arr[i + 1] = Math.sin(dist * 0.24 - t * 1.7 + layer.phase) * layer.amp * Math.exp(-dist * 0.012);
+      }
+      attr.needsUpdate = true;
+      layer.lines.material.opacity = layer.baseOpacity * (0.72 + 0.28 * Math.sin(t * 1.4 + layer.phase));
+      layer.lines.position.y = layer.offsetY;
+    }
     root.updateMatrixWorld(true);
     if (hoveredId) callbacks.onReticleMove?.(hoveredId, nodeScreenPos(hoveredId));
 
