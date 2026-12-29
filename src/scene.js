@@ -322,7 +322,7 @@ export function createVoidScene(canvas, callbacks = {}) {
   sizePostTargets();
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x040806, 0.024);
+  scene.fog = new THREE.FogExp2(0x040806, 0.03);
 
   const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 260);
 
@@ -336,7 +336,7 @@ export function createVoidScene(canvas, callbacks = {}) {
   const HEX_R = 0.9;
   const HEX_COLS = 110;
   const HEX_ROWS = 110;
-  const HEX_RADIUS = 90;
+  const HEX_RADIUS = 92;
   const HEX_DX = Math.sqrt(3) * HEX_R * 1.005;
   const HEX_DZ = 1.5 * HEX_R * 1.005;
   const VOXEL_BASE_Y = -10;
@@ -401,14 +401,17 @@ export function createVoidScene(canvas, callbacks = {}) {
     const oz = voxelFloor.position.z;
     const camX = camera.position.x;
     const camZ = camera.position.z;
-    const bgColor = new THREE.Color(THEME_BG[theme] ?? THEME_BG.green);
+    // Compensate for Lambert lighting so fully faded tiles match the background exactly.
+    const bgColor = new THREE.Color(THEME_BG[theme] ?? THEME_BG.green)
+      .multiplyScalar(theme === 'light' ? 1.35 : 1.25);
     for (let i = 0; i < voxels.length; i += 1) {
       const v = voxels[i];
       const wx = v.x + ox;
       const wz = v.z + oz;
       const dist = Math.hypot(wx, wz);
       const distCam = Math.hypot(wx - camX, wz - camZ);
-      const fade = Math.max(0, 1 - Math.pow(distCam / 62, 2));
+      const ft = Math.min(1, Math.max(0, (82 - distCam) / 56));
+      const fade = ft * ft * (3 - 2 * ft);
       // Concentric ripple travelling outward from the world center
       const ripple = (Math.sin(dist * 0.68 - t * 2.6) * 0.5 + 0.5) * 1.45;
       const grain = Math.sin(v.seed * 2.3 + t * 0.7) * 0.12;
@@ -833,7 +836,7 @@ export function createVoidScene(canvas, callbacks = {}) {
     const bg = THEME_BG[next] ?? THEME_BG.green;
     renderer.setClearColor(bg, 1);
     scene.fog.color.setHex(bg);
-    scene.fog.density = isLight ? 0.018 : 0.024;
+    scene.fog.density = isLight ? 0.022 : 0.03;
     voxelRimLight.color.setHex(isLight ? 0x1b4332 : color);
     voxelRimLight.intensity = next === 'dark' ? 0.42 : 0.2;
     starMaterial.color.setHex(color);
