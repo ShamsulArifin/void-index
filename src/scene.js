@@ -346,8 +346,8 @@ export function createVoidScene(canvas, callbacks = {}) {
   const voxelMat = new THREE.MeshLambertMaterial({
     color: 0xffffff,
     emissive: new THREE.Color(0x000000),
-    transparent: true,
-    opacity: 0.8,
+    transparent: false,
+    depthWrite: true,
   });
   const floorShadeBase = { green: 0.22, amber: 0.22, cyan: 0.22, light: 0.22, dark: 0.38 };
   const voxelFloor = new THREE.InstancedMesh(voxelGeo, voxelMat, HEX_COLS * HEX_ROWS);
@@ -834,7 +834,6 @@ export function createVoidScene(canvas, callbacks = {}) {
     renderer.setClearColor(bg, 1);
     scene.fog.color.setHex(bg);
     scene.fog.density = isLight ? 0.032 : 0.05;
-    voxelMat.opacity = next === 'dark' ? 0.92 : isLight ? 0.85 : 0.8;
     voxelRimLight.color.setHex(isLight ? 0x1b4332 : color);
     voxelRimLight.intensity = next === 'dark' ? 0.42 : 0.2;
     starMaterial.color.setHex(color);
