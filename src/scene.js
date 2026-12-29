@@ -322,7 +322,7 @@ export function createVoidScene(canvas, callbacks = {}) {
   sizePostTargets();
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x040806, 0.019);
+  scene.fog = new THREE.FogExp2(0x040806, 0.05);
 
   const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 260);
 
@@ -334,24 +334,23 @@ export function createVoidScene(canvas, callbacks = {}) {
 
   // Infinite-feel seamless hexagonal floor: shaded tiles rising & descending in ripples
   const HEX_R = 0.9;
-  const HEX_COLS = 76;
-  const HEX_ROWS = 76;
+  const HEX_COLS = 110;
+  const HEX_ROWS = 110;
+  const HEX_RADIUS = 90;
   const HEX_DX = Math.sqrt(3) * HEX_R * 1.005;
   const HEX_DZ = 1.5 * HEX_R * 1.005;
-  const VOXEL_BASE_Y = -7;
-  const voxelCount = HEX_COLS * HEX_ROWS;
+  const VOXEL_BASE_Y = -10;
   // CylinderGeometry with 6 sides gives a pointy-top hexagon in the XZ plane.
   const voxelGeo = new THREE.CylinderGeometry(HEX_R * 1.005, HEX_R * 1.005, 1, 6, 1, false);
   voxelGeo.translate(0, 0.5, 0);
   const voxelMat = new THREE.MeshLambertMaterial({
-    color: THEME_COLORS.green,
-    emissive: new THREE.Color(0x040806),
-    emissiveIntensity: 0.08,
+    color: 0xffffff,
+    emissive: new THREE.Color(0x000000),
     transparent: true,
     opacity: 0.8,
   });
   const floorShadeBase = { green: 0.22, amber: 0.22, cyan: 0.22, light: 0.22, dark: 0.38 };
-  const voxelFloor = new THREE.InstancedMesh(voxelGeo, voxelMat, voxelCount);
+  const voxelFloor = new THREE.InstancedMesh(voxelGeo, voxelMat, HEX_COLS * HEX_ROWS);
   voxelFloor.frustumCulled = false;
   voxelFloor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(voxelFloor);
@@ -369,15 +368,17 @@ export function createVoidScene(canvas, callbacks = {}) {
     for (let ix = 0; ix < HEX_COLS; ix += 1) {
       const cx = (ix - (HEX_COLS - 1) / 2) * HEX_DX + (iz % 2 ? HEX_DX * 0.5 : 0);
       const cz = (iz - (HEX_ROWS - 1) / 2) * HEX_DZ;
+      if (Math.hypot(cx, cz) > HEX_RADIUS) continue;
       voxels.push({ x: cx, z: cz, seed: (ix * 13 + iz * 7) % 11 });
     }
   }
+  voxelFloor.count = voxels.length;
   const voxelDummy = new THREE.Object3D();
   const voxelColor = new THREE.Color();
   const floorPulses = [];
 
   function updateVoxelFloor(t, dt) {
-    const baseColor = voxelMat.color;
+    const baseColor = new THREE.Color(theme === 'light' ? 0x1b4332 : THEME_COLORS[theme]);
     for (let i = pulseWaves.length - 1; i >= 0; i -= 1) {
       const wave = pulseWaves[i];
       wave.t += dt / 1.4;
@@ -398,9 +399,16 @@ export function createVoidScene(canvas, callbacks = {}) {
 
     const ox = voxelFloor.position.x;
     const oz = voxelFloor.position.z;
+    const camX = camera.position.x;
+    const camZ = camera.position.z;
+    const bgColor = new THREE.Color(THEME_BG[theme] ?? THEME_BG.green);
     for (let i = 0; i < voxels.length; i += 1) {
       const v = voxels[i];
-      const dist = Math.hypot(v.x + ox, v.z + oz);
+      const wx = v.x + ox;
+      const wz = v.z + oz;
+      const dist = Math.hypot(wx, wz);
+      const distCam = Math.hypot(wx - camX, wz - camZ);
+      const fade = Math.max(0, 1 - Math.pow(distCam / 62, 2));
       // Concentric ripple travelling outward from the world center
       const ripple = (Math.sin(dist * 0.68 - t * 2.6) * 0.5 + 0.5) * 1.45;
       const grain = Math.sin(v.seed * 2.3 + t * 0.7) * 0.12;
@@ -411,7 +419,7 @@ export function createVoidScene(canvas, callbacks = {}) {
         const d = dist - radius;
         boost += Math.exp(-d * d * 0.05) * (1 - waveT) * 2.8;
       }
-      const h = Math.max(0.1, (ripple + grain + 0.18) * falloff + boost);
+      const h = fade <= 0.001 ? 0.0001 : Math.max(0.1, (ripple + grain + 0.18) * falloff + boost);
       voxelDummy.position.set(v.x, VOXEL_BASE_Y, v.z);
       voxelDummy.scale.set(1, h, 1);
       voxelDummy.updateMatrix();
@@ -419,7 +427,7 @@ export function createVoidScene(canvas, callbacks = {}) {
 
       const shade = floorShadeBase[theme] + Math.min(0.36, h * 0.16)
         + (boost > 0.2 ? Math.min(0.28, boost * 0.14) : 0);
-      voxelColor.copy(baseColor).multiplyScalar(shade);
+      voxelColor.copy(baseColor).multiplyScalar(shade).lerp(bgColor, 1 - fade);
       voxelFloor.setColorAt(i, voxelColor);
     }
     voxelFloor.instanceMatrix.needsUpdate = true;
@@ -825,10 +833,7 @@ export function createVoidScene(canvas, callbacks = {}) {
     const bg = THEME_BG[next] ?? THEME_BG.green;
     renderer.setClearColor(bg, 1);
     scene.fog.color.setHex(bg);
-    scene.fog.density = isLight ? 0.011 : 0.019;
-    voxelMat.color.setHex(isLight ? 0x1b4332 : color);
-    voxelMat.emissive.setHex(isLight ? 0xe7e3d5 : bg);
-    voxelMat.emissiveIntensity = next === 'dark' ? 0.22 : 0.08;
+    scene.fog.density = isLight ? 0.032 : 0.05;
     voxelMat.opacity = next === 'dark' ? 0.92 : isLight ? 0.85 : 0.8;
     voxelRimLight.color.setHex(isLight ? 0x1b4332 : color);
     voxelRimLight.intensity = next === 'dark' ? 0.42 : 0.2;
