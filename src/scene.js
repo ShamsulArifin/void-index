@@ -329,65 +329,90 @@ export function createVoidScene(canvas, callbacks = {}) {
   root.add(connectionGroup);
 
 
-  // Animated voxel floor: wireframe columns that rise and descend
-  const VOXEL_N = 18;
-  const VOXEL_STEP = 8;
+  // Shaded voxel floor: small solid blocks rising and descending in a center ripple
+  const VOXEL_N = 34;
+  const VOXEL_STEP = 3.4;
   const VOXEL_BASE_Y = -7;
-  const VOXEL_HALF = VOXEL_STEP * 0.44;
-  const voxelPositions = new Float32Array(VOXEL_N * VOXEL_N * 12 * 6);
-  const voxelGeo = new THREE.BufferGeometry();
-  voxelGeo.setAttribute('position', new THREE.BufferAttribute(voxelPositions, 3));
-  const voxelMat = new THREE.LineBasicMaterial({
+  const VOXEL_W = VOXEL_STEP * 0.86;
+  const voxelCount = VOXEL_N * VOXEL_N;
+  const voxelGeo = new THREE.BoxGeometry(1, 1, 1);
+  voxelGeo.translate(0, 0.5, 0);
+  const voxelMat = new THREE.MeshLambertMaterial({
     color: THEME_COLORS.green,
+    emissive: new THREE.Color(0x040806),
+    emissiveIntensity: 0.08,
     transparent: true,
-    opacity: 0.2,
-    depthWrite: false,
+    opacity: 0.8,
   });
-  const voxelFloor = new THREE.LineSegments(voxelGeo, voxelMat);
+  const voxelFloor = new THREE.InstancedMesh(voxelGeo, voxelMat, voxelCount);
   voxelFloor.frustumCulled = false;
+  voxelFloor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(voxelFloor);
 
-  function updateVoxelFloor(t) {
-    const arr = voxelPositions;
-    let o = 0;
-    const put = (ax, ay, az, bx, by, bz) => {
-      arr[o] = ax; arr[o + 1] = ay; arr[o + 2] = az;
-      arr[o + 3] = bx; arr[o + 4] = by; arr[o + 5] = bz;
-      o += 6;
-    };
-    for (let ix = 0; ix < VOXEL_N; ix += 1) {
-      for (let iz = 0; iz < VOXEL_N; iz += 1) {
-        const cx = (ix - (VOXEL_N - 1) / 2) * VOXEL_STEP;
-        const cz = (iz - (VOXEL_N - 1) / 2) * VOXEL_STEP;
-        const dist = Math.hypot(cx, cz);
-        const ripple = (Math.sin(dist * 0.2 - t * 1.45) * 0.5 + 0.5) * 2.4;
-        const texture = Math.sin(cx * 0.24 + t * 0.65) * Math.cos(cz * 0.22 - t * 0.5) * 0.65;
-        const falloff = Math.exp(-dist * 0.009);
-        const h = Math.max(0.12, (ripple + texture + 0.25) * falloff);
-        const x0 = cx - VOXEL_HALF;
-        const x1 = cx + VOXEL_HALF;
-        const z0 = cz - VOXEL_HALF;
-        const z1 = cz + VOXEL_HALF;
-        const y0 = VOXEL_BASE_Y;
-        const y1 = VOXEL_BASE_Y + h;
-        // Bottom square
-        put(x0, y0, z0, x1, y0, z0);
-        put(x1, y0, z0, x1, y0, z1);
-        put(x1, y0, z1, x0, y0, z1);
-        put(x0, y0, z1, x0, y0, z0);
-        // Top square
-        put(x0, y1, z0, x1, y1, z0);
-        put(x1, y1, z0, x1, y1, z1);
-        put(x1, y1, z1, x0, y1, z1);
-        put(x0, y1, z1, x0, y1, z0);
-        // Vertical pillars
-        put(x0, y0, z0, x0, y1, z0);
-        put(x1, y0, z0, x1, y1, z0);
-        put(x1, y0, z1, x1, y1, z1);
-        put(x0, y0, z1, x0, y1, z1);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.28));
+  const voxelKeyLight = new THREE.DirectionalLight(0xffffff, 0.72);
+  voxelKeyLight.position.set(18, 34, 14);
+  scene.add(voxelKeyLight);
+  const voxelRimLight = new THREE.DirectionalLight(0x66ffbb, 0.2);
+  voxelRimLight.position.set(-20, 12, -16);
+  scene.add(voxelRimLight);
+
+  const voxels = [];
+  for (let ix = 0; ix < VOXEL_N; ix += 1) {
+    for (let iz = 0; iz < VOXEL_N; iz += 1) {
+      const cx = (ix - (VOXEL_N - 1) / 2) * VOXEL_STEP;
+      const cz = (iz - (VOXEL_N - 1) / 2) * VOXEL_STEP;
+      voxels.push({ x: cx, z: cz, dist: Math.hypot(cx, cz), seed: (ix * 13 + iz * 7) % 11 });
+    }
+  }
+  const voxelDummy = new THREE.Object3D();
+  const voxelColor = new THREE.Color();
+  const floorPulses = [];
+
+  function updateVoxelFloor(t, dt) {
+    const baseColor = voxelMat.color;
+    for (let i = pulseWaves.length - 1; i >= 0; i -= 1) {
+      const wave = pulseWaves[i];
+      wave.t += dt / 1.4;
+      if (wave.t >= 1) {
+        scene.remove(wave.ring);
+        wave.ring.geometry.dispose();
+        wave.ring.material.dispose();
+        pulseWaves.splice(i, 1);
+      } else {
+        wave.ring.scale.setScalar(1 + wave.t * 60);
+        wave.ring.material.opacity = (1 - wave.t) * 0.7;
       }
     }
-    voxelGeo.attributes.position.needsUpdate = true;
+    for (let i = floorPulses.length - 1; i >= 0; i -= 1) {
+      floorPulses[i] += dt / 1.6;
+      if (floorPulses[i] >= 1) floorPulses.splice(i, 1);
+    }
+
+    for (let i = 0; i < voxels.length; i += 1) {
+      const v = voxels[i];
+      // Concentric ripple travelling outward from the center
+      const ripple = (Math.sin(v.dist * 0.55 - t * 2.6) * 0.5 + 0.5) * 1.65;
+      const grain = Math.sin(v.seed * 2.3 + t * 0.7) * 0.12;
+      const falloff = Math.exp(-v.dist * 0.022);
+      let boost = 0;
+      for (const waveT of floorPulses) {
+        const radius = waveT * 62;
+        const d = v.dist - radius;
+        boost += Math.exp(-d * d * 0.05) * (1 - waveT) * 2.8;
+      }
+      const h = Math.max(0.1, (ripple + grain + 0.18) * falloff + boost);
+      voxelDummy.position.set(v.x, VOXEL_BASE_Y, v.z);
+      voxelDummy.scale.set(VOXEL_W, h, VOXEL_W);
+      voxelDummy.updateMatrix();
+      voxelFloor.setMatrixAt(i, voxelDummy.matrix);
+
+      const shade = 0.16 + Math.min(0.3, h * 0.11) + (boost > 0.2 ? Math.min(0.28, boost * 0.14) : 0);
+      voxelColor.copy(baseColor).multiplyScalar(shade);
+      voxelFloor.setColorAt(i, voxelColor);
+    }
+    voxelFloor.instanceMatrix.needsUpdate = true;
+    if (voxelFloor.instanceColor) voxelFloor.instanceColor.needsUpdate = true;
   }
 
   // Star / data dust field
@@ -786,8 +811,10 @@ export function createVoidScene(canvas, callbacks = {}) {
     renderer.setClearColor(bg, 1);
     scene.fog.color.setHex(bg);
     scene.fog.density = isLight ? 0.011 : 0.019;
-    voxelMat.color.setHex(color);
-    voxelMat.opacity = isLight ? 0.24 : 0.2;
+    voxelMat.color.setHex(isLight ? 0x1b4332 : color);
+    voxelMat.emissive.setHex(isLight ? 0xe7e3d5 : 0x040806);
+    voxelMat.opacity = isLight ? 0.85 : 0.8;
+    voxelRimLight.color.setHex(isLight ? 0x1b4332 : color);
     starMaterial.color.setHex(color);
     starMaterial.opacity = isLight ? 0.3 : 0.42;
     starMaterial.blending = themeBlending;
@@ -851,10 +878,11 @@ export function createVoidScene(canvas, callbacks = {}) {
     });
     const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(circlePoints(1, 72)), mat);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = hasHub ? 0.5 : 0;
+    ring.position.y = VOXEL_BASE_Y + 0.12;
     ring.frustumCulled = false;
-    root.add(ring);
+    scene.add(ring);
     pulseWaves.push({ ring, t: 0 });
+    floorPulses.push(0);
   }
 
   window.addEventListener('pointermove', (event) => {
@@ -966,7 +994,7 @@ export function createVoidScene(canvas, callbacks = {}) {
       stars.rotation.y -= dt * 0.006;
       for (const ring of orbitRings) ring.rotation.y += dt * ring.userData.speed;
     }
-    updateVoxelFloor(reducedMotion ? 0 : elapsed);
+    updateVoxelFloor(reducedMotion ? 0 : elapsed, reducedMotion ? 0 : dt);
     root.updateMatrixWorld(true);
     if (hoveredId) callbacks.onReticleMove?.(hoveredId, nodeScreenPos(hoveredId));
 
@@ -1022,20 +1050,6 @@ export function createVoidScene(canvas, callbacks = {}) {
         const pb = hasHub ? nodeRootPos(nb, tmpB) : nb.group.position;
         pulse.mesh.position.lerpVectors(pa, pb, pulse.t);
         pulse.mesh.material.opacity = 0.9 * Math.min(na.opacity, nb.opacity);
-      }
-    }
-
-    for (let i = pulseWaves.length - 1; i >= 0; i -= 1) {
-      const wave = pulseWaves[i];
-      wave.t += dt / 1.4;
-      if (wave.t >= 1) {
-        root.remove(wave.ring);
-        wave.ring.geometry.dispose();
-        wave.ring.material.dispose();
-        pulseWaves.splice(i, 1);
-      } else {
-        wave.ring.scale.setScalar(1 + wave.t * 34);
-        wave.ring.material.opacity = (1 - wave.t) * 0.7;
       }
     }
 
