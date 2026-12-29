@@ -205,7 +205,7 @@ function executeCommand(raw) {
         { text: '  focus <name|id>        focus the camera on a node' },
         { text: '  view grid|list         switch display mode' },
         { text: '  panels [left|right|hide|show]  collapse / expand side panels' },
-        { text: '  theme green|amber|cyan|light  switch display theme' },
+        { text: '  theme green|amber|cyan|light|dark  switch display theme' },
         { text: '  reset                  clear filters and reset camera' },
         { text: '  sync                   re-fetch Vercel deployments' },
         { text: '  sound on|off           toggle CRT ambience & UI audio' },
@@ -276,11 +276,11 @@ function executeCommand(raw) {
       return;
 
     case 'theme':
-      if (['green', 'amber', 'cyan', 'light'].includes(arg)) {
+      if (['green', 'amber', 'cyan', 'light', 'dark'].includes(arg)) {
         set({ theme: arg });
         localStorage.setItem('void-index.theme', arg);
         terminal.printLines([{ text: `DISPLAY: ${arg.toUpperCase()}`, type: 'dim' }]);
-      } else terminal.printLines([{ text: 'USAGE: theme green|amber|cyan|light', type: 'warn' }]);
+      } else terminal.printLines([{ text: 'USAGE: theme green|amber|cyan|light|dark', type: 'warn' }]);
       return;
 
     case 'reset':

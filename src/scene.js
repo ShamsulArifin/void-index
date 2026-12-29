@@ -5,12 +5,14 @@ const THEME_COLORS = {
   amber: 0xffb347,
   cyan: 0x5ce8ff,
   light: 0x1b4332,
+  dark: 0x8fa3b4,
 };
 const THEME_BG = {
   green: 0x040806,
   amber: 0x0a0703,
   cyan: 0x03080b,
   light: 0xe7e3d5,
+  dark: 0x0b0e12,
 };
 
 const NODE_PALETTE = [
@@ -329,13 +331,16 @@ export function createVoidScene(canvas, callbacks = {}) {
   root.add(connectionGroup);
 
 
-  // Shaded voxel floor: small solid blocks rising and descending in a center ripple
-  const VOXEL_N = 34;
-  const VOXEL_STEP = 3.4;
+  // Infinite-feel seamless hexagonal floor: shaded tiles rising & descending in ripples
+  const HEX_R = 0.9;
+  const HEX_COLS = 76;
+  const HEX_ROWS = 76;
+  const HEX_DX = Math.sqrt(3) * HEX_R * 1.005;
+  const HEX_DZ = 1.5 * HEX_R * 1.005;
   const VOXEL_BASE_Y = -7;
-  const VOXEL_W = VOXEL_STEP * 0.86;
-  const voxelCount = VOXEL_N * VOXEL_N;
-  const voxelGeo = new THREE.BoxGeometry(1, 1, 1);
+  const voxelCount = HEX_COLS * HEX_ROWS;
+  // CylinderGeometry with 6 sides gives a pointy-top hexagon in the XZ plane.
+  const voxelGeo = new THREE.CylinderGeometry(HEX_R * 1.005, HEX_R * 1.005, 1, 6, 1, false);
   voxelGeo.translate(0, 0.5, 0);
   const voxelMat = new THREE.MeshLambertMaterial({
     color: THEME_COLORS.green,
@@ -358,11 +363,11 @@ export function createVoidScene(canvas, callbacks = {}) {
   scene.add(voxelRimLight);
 
   const voxels = [];
-  for (let ix = 0; ix < VOXEL_N; ix += 1) {
-    for (let iz = 0; iz < VOXEL_N; iz += 1) {
-      const cx = (ix - (VOXEL_N - 1) / 2) * VOXEL_STEP;
-      const cz = (iz - (VOXEL_N - 1) / 2) * VOXEL_STEP;
-      voxels.push({ x: cx, z: cz, dist: Math.hypot(cx, cz), seed: (ix * 13 + iz * 7) % 11 });
+  for (let iz = 0; iz < HEX_ROWS; iz += 1) {
+    for (let ix = 0; ix < HEX_COLS; ix += 1) {
+      const cx = (ix - (HEX_COLS - 1) / 2) * HEX_DX + (iz % 2 ? HEX_DX * 0.5 : 0);
+      const cz = (iz - (HEX_ROWS - 1) / 2) * HEX_DZ;
+      voxels.push({ x: cx, z: cz, seed: (ix * 13 + iz * 7) % 11 });
     }
   }
   const voxelDummy = new THREE.Object3D();
@@ -389,25 +394,28 @@ export function createVoidScene(canvas, callbacks = {}) {
       if (floorPulses[i] >= 1) floorPulses.splice(i, 1);
     }
 
+    const ox = voxelFloor.position.x;
+    const oz = voxelFloor.position.z;
     for (let i = 0; i < voxels.length; i += 1) {
       const v = voxels[i];
-      // Concentric ripple travelling outward from the center
-      const ripple = (Math.sin(v.dist * 0.55 - t * 2.6) * 0.5 + 0.5) * 1.65;
+      const dist = Math.hypot(v.x + ox, v.z + oz);
+      // Concentric ripple travelling outward from the world center
+      const ripple = (Math.sin(dist * 0.68 - t * 2.6) * 0.5 + 0.5) * 1.45;
       const grain = Math.sin(v.seed * 2.3 + t * 0.7) * 0.12;
-      const falloff = Math.exp(-v.dist * 0.022);
+      const falloff = Math.exp(-dist * 0.022);
       let boost = 0;
       for (const waveT of floorPulses) {
-        const radius = waveT * 62;
-        const d = v.dist - radius;
+        const radius = waveT * 82;
+        const d = dist - radius;
         boost += Math.exp(-d * d * 0.05) * (1 - waveT) * 2.8;
       }
       const h = Math.max(0.1, (ripple + grain + 0.18) * falloff + boost);
       voxelDummy.position.set(v.x, VOXEL_BASE_Y, v.z);
-      voxelDummy.scale.set(VOXEL_W, h, VOXEL_W);
+      voxelDummy.scale.set(1, h, 1);
       voxelDummy.updateMatrix();
       voxelFloor.setMatrixAt(i, voxelDummy.matrix);
 
-      const shade = 0.16 + Math.min(0.3, h * 0.11) + (boost > 0.2 ? Math.min(0.28, boost * 0.14) : 0);
+      const shade = 0.22 + Math.min(0.32, h * 0.13) + (boost > 0.2 ? Math.min(0.28, boost * 0.14) : 0);
       voxelColor.copy(baseColor).multiplyScalar(shade);
       voxelFloor.setColorAt(i, voxelColor);
     }
@@ -994,6 +1002,9 @@ export function createVoidScene(canvas, callbacks = {}) {
       stars.rotation.y -= dt * 0.006;
       for (const ring of orbitRings) ring.rotation.y += dt * ring.userData.speed;
     }
+    // Snap the hex field to lattice-aligned camera coordinates so it never ends.
+    voxelFloor.position.x = Math.round(camera.position.x / HEX_DX) * HEX_DX;
+    voxelFloor.position.z = Math.round(camera.position.z / (HEX_DZ * 2)) * HEX_DZ * 2;
     updateVoxelFloor(reducedMotion ? 0 : elapsed, reducedMotion ? 0 : dt);
     root.updateMatrixWorld(true);
     if (hoveredId) callbacks.onReticleMove?.(hoveredId, nodeScreenPos(hoveredId));

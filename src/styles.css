@@ -33,6 +33,23 @@ body[data-theme='cyan'] {
   --panel-bg: rgba(3, 12, 16, 0.78);
 }
 
+body[data-theme='dark'] {
+  --phosphor: #b8c7d4;
+  --phosphor-dim: #5d6a76;
+  --phosphor-bright: #f0f6fb;
+  --phosphor-rgb: 184, 199, 212;
+  --accent2: #ff6b8b;
+  --bg: #0b0e12;
+  --panel-bg: rgba(14, 18, 24, 0.84);
+  --glow: 0 0 8px rgba(184, 199, 212, 0.22);
+  --text-glow: 0 0 5px rgba(184, 199, 212, 0.3);
+}
+body[data-theme='dark'] .vignette {
+  background: radial-gradient(ellipse at center, transparent 38%, rgba(0, 0, 0, 0.82) 100%);
+}
+body[data-theme='dark'] .field input,
+body[data-theme='dark'] .field textarea { background: rgba(0, 0, 0, 0.45); }
+
 body[data-theme='light'] {
   --phosphor: #10291d;
   --phosphor-dim: #3e5e4c;
