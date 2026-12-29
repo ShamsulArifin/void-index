@@ -322,7 +322,7 @@ export function createVoidScene(canvas, callbacks = {}) {
   sizePostTargets();
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x040806, 0.05);
+  scene.fog = new THREE.FogExp2(0x040806, 0.024);
 
   const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 260);
 
@@ -349,14 +349,14 @@ export function createVoidScene(canvas, callbacks = {}) {
     transparent: false,
     depthWrite: true,
   });
-  const floorShadeBase = { green: 0.22, amber: 0.22, cyan: 0.22, light: 0.22, dark: 0.38 };
+  const floorShadeBase = { green: 0.32, amber: 0.32, cyan: 0.32, light: 0.28, dark: 0.5 };
   const voxelFloor = new THREE.InstancedMesh(voxelGeo, voxelMat, HEX_COLS * HEX_ROWS);
   voxelFloor.frustumCulled = false;
   voxelFloor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(voxelFloor);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.28));
-  const voxelKeyLight = new THREE.DirectionalLight(0xffffff, 0.72);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.34));
+  const voxelKeyLight = new THREE.DirectionalLight(0xffffff, 0.85);
   voxelKeyLight.position.set(18, 34, 14);
   scene.add(voxelKeyLight);
   const voxelRimLight = new THREE.DirectionalLight(0x66ffbb, 0.2);
@@ -833,7 +833,7 @@ export function createVoidScene(canvas, callbacks = {}) {
     const bg = THEME_BG[next] ?? THEME_BG.green;
     renderer.setClearColor(bg, 1);
     scene.fog.color.setHex(bg);
-    scene.fog.density = isLight ? 0.032 : 0.05;
+    scene.fog.density = isLight ? 0.018 : 0.024;
     voxelRimLight.color.setHex(isLight ? 0x1b4332 : color);
     voxelRimLight.intensity = next === 'dark' ? 0.42 : 0.2;
     starMaterial.color.setHex(color);
