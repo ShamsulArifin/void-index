@@ -5,7 +5,7 @@ const THEME_COLORS = {
   amber: 0xffb347,
   cyan: 0x5ce8ff,
   light: 0x1b4332,
-  dark: 0x8fa3b4,
+  dark: 0xc4d4e2,
 };
 const THEME_BG = {
   green: 0x040806,
@@ -218,6 +218,7 @@ function makeLabel(text, subtitle, colorHex, lightMode = false) {
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
+    fog: false,
   });
   const sprite = new THREE.Sprite(material);
   sprite.scale.set(5.0, 1.1, 1);
@@ -349,6 +350,7 @@ export function createVoidScene(canvas, callbacks = {}) {
     transparent: true,
     opacity: 0.8,
   });
+  const floorShadeBase = { green: 0.22, amber: 0.22, cyan: 0.22, light: 0.22, dark: 0.38 };
   const voxelFloor = new THREE.InstancedMesh(voxelGeo, voxelMat, voxelCount);
   voxelFloor.frustumCulled = false;
   voxelFloor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -415,7 +417,8 @@ export function createVoidScene(canvas, callbacks = {}) {
       voxelDummy.updateMatrix();
       voxelFloor.setMatrixAt(i, voxelDummy.matrix);
 
-      const shade = 0.22 + Math.min(0.32, h * 0.13) + (boost > 0.2 ? Math.min(0.28, boost * 0.14) : 0);
+      const shade = floorShadeBase[theme] + Math.min(0.36, h * 0.16)
+        + (boost > 0.2 ? Math.min(0.28, boost * 0.14) : 0);
       voxelColor.copy(baseColor).multiplyScalar(shade);
       voxelFloor.setColorAt(i, voxelColor);
     }
@@ -588,6 +591,7 @@ export function createVoidScene(canvas, callbacks = {}) {
           opacity: baseOpacity,
           depthWrite: false,
           blending: themeBlending,
+          fog: false,
         }),
       );
       line.frustumCulled = false;
@@ -603,6 +607,7 @@ export function createVoidScene(canvas, callbacks = {}) {
             opacity: 0.9,
             depthWrite: false,
             blending: themeBlending,
+            fog: false,
           }),
         );
         connectionGroup.add(pulse);
@@ -681,8 +686,9 @@ export function createVoidScene(canvas, callbacks = {}) {
       const wire = new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
         depthWrite: false,
+        fog: false,
       }));
       group.add(wire);
 
@@ -691,9 +697,10 @@ export function createVoidScene(canvas, callbacks = {}) {
         new THREE.MeshBasicMaterial({
           color,
           transparent: true,
-          opacity: theme === 'light' ? 0.78 : 0.55,
+          opacity: theme === 'light' ? 0.78 : 0.62,
           blending: themeBlending,
           depthWrite: false,
+          fog: false,
         }),
       );
       group.add(core);
@@ -709,7 +716,7 @@ export function createVoidScene(canvas, callbacks = {}) {
             isHub ? 1.3 + h * 0.3 : 1.28 + h * 0.34 + rand() * 0.3,
             48,
           )),
-          new THREE.LineBasicMaterial({ color, transparent: true, opacity: baseOpacity, depthWrite: false }),
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: baseOpacity, depthWrite: false, fog: false }),
         );
         halo.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
         halo.userData.baseOpacity = baseOpacity;
@@ -763,10 +770,10 @@ export function createVoidScene(canvas, callbacks = {}) {
     for (const [id, node] of nodes) {
       const matched = matchedIds.has(id);
       const isActive = id === hoveredId || id === selectedId;
-      const isLight = theme === 'light';
-      node.targetOpacity = !matched ? (isLight ? 0.12 : 0.09) : isActive ? 1 : (isLight ? 1 : 0.92);
-      node.targetLabel = !matched ? (isLight ? 0.06 : 0.04) : isActive ? 1
-        : (isLight ? (node.compactLabels ? 0.78 : 0.96) : (node.compactLabels ? (node.featured ? 0.9 : 0.32) : (node.featured ? 0.95 : 0.76)));
+      const highContrast = theme === 'light' || theme === 'dark';
+      node.targetOpacity = !matched ? (highContrast ? 0.12 : 0.09) : isActive ? 1 : (highContrast ? 1 : 0.92);
+      node.targetLabel = !matched ? (highContrast ? 0.06 : 0.04) : isActive ? 1
+        : (highContrast ? (node.compactLabels ? 0.86 : 1) : (node.compactLabels ? (node.featured ? 0.9 : 0.32) : (node.featured ? 0.95 : 0.76)));
       node.targetScale = isActive
         ? node.baseScale * 1.16
         : (matched ? node.baseScale : node.baseScale * 0.78);
@@ -820,9 +827,11 @@ export function createVoidScene(canvas, callbacks = {}) {
     scene.fog.color.setHex(bg);
     scene.fog.density = isLight ? 0.011 : 0.019;
     voxelMat.color.setHex(isLight ? 0x1b4332 : color);
-    voxelMat.emissive.setHex(isLight ? 0xe7e3d5 : 0x040806);
-    voxelMat.opacity = isLight ? 0.85 : 0.8;
+    voxelMat.emissive.setHex(isLight ? 0xe7e3d5 : bg);
+    voxelMat.emissiveIntensity = next === 'dark' ? 0.22 : 0.08;
+    voxelMat.opacity = next === 'dark' ? 0.92 : isLight ? 0.85 : 0.8;
     voxelRimLight.color.setHex(isLight ? 0x1b4332 : color);
+    voxelRimLight.intensity = next === 'dark' ? 0.42 : 0.2;
     starMaterial.color.setHex(color);
     starMaterial.opacity = isLight ? 0.3 : 0.42;
     starMaterial.blending = themeBlending;
